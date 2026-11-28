@@ -1,52 +1,67 @@
-# NEW file (Path B). Drop into soilgsd/ ; nothing existing is changed.
-"""Soil-only crop: the largest axis-aligned rectangle whose rows and columns are almost all soil.
+"""Soil-only crop for Path B texture features (NEW file; nothing existing is changed).
 
-Soil = pixels close (in blurred CIELAB) to the median colour of the image centre. The tray rim
-(dark), lighting strips (bright) and table are rejected. Works on the image already resampled to
-4.6 px/mm. Returns the crop and the box (y0, y1, x0, x1).
+The tray rim / table (dark) and the lighting strip (bright) run as bands along the image edges, so they are
+found per ROW and per COLUMN from the median brightness, not per pixel: scattered dark shadows between gravel
+grains and single pale grains do not move a row's median, a rim band does.
+
+    soil_box(rgb)          -> (y0, y1, x0, x1) or None when no good box is found
+    soil_crop(rgb, frac)   -> (crop, box, mode): mode "soil", or "centre" (fallback: soilgsd.features.center_crop
+                              with frac) when the soil box covers less than MIN_AREA of the image
+
+Works on the image already resampled to the Path B working scale (4.6 px/mm). Label-free and per photo.
 """
 import numpy as np
 import cv2
 
+DARK = 0.6        # a row/col is rim when its median brightness < DARK x soil median
+BRIGHT = 1.35     # ... or > BRIGHT x soil median (and > 200): lighting strip, white tray edge
+MIN_AREA = 0.4    # smaller boxes fall back to the centre crop
+INSET = 0.03
 
-def soil_mask(rgb, blur_px=4.0, dark=0.5, bright=235):
-    """Non-soil = tray rim / table (much darker than the soil) or lighting strips (near white).
-    Brightness is blurred so grain shadows do not count as rim."""
+
+def _lightness(rgb):
     L = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)[..., 0].astype(np.float32)
-    Lb = cv2.GaussianBlur(L, (0, 0), blur_px)
-    H, W = L.shape
-    med = np.median(Lb[H // 4: 3 * H // 4, W // 4: 3 * W // 4])
-    white = cv2.GaussianBlur((L > bright).astype(np.float32), (0, 0), blur_px) > 0.05
-    return (Lb > dark * med) & ~white
+    return cv2.GaussianBlur(L, (0, 0), 2.0)
 
 
 def _longest_run(ok):
     best, cur, start, bs = 0, 0, 0, 0
     for i, v in enumerate(ok):
         if v:
-            if cur == 0: start = i
+            if cur == 0:
+                start = i
             cur += 1
-            if cur > best: best, bs = cur, start
+            if cur > best:
+                best, bs = cur, start
         else:
             cur = 0
     return bs, bs + best
 
 
-def soil_box(mask, need=0.9, inset=0.03, iters=3):
-    """Rows (cols) count as soil when >= need of their pixels inside the current column (row) range
-    are soil; keep the longest contiguous run of soil rows and of soil cols; repeat a few times."""
-    H, W = mask.shape
+def soil_box(rgb, iters=3):
+    L = _lightness(rgb)
+    H, W = L.shape
+    med = float(np.median(L[H // 4: 3 * H // 4, W // 4: 3 * W // 4]))
+    lo, hi = DARK * med, max(BRIGHT * med, 200.0)
     y0, y1, x0, x1 = 0, H, 0, W
     for _ in range(iters):
-        ny0, ny1 = _longest_run(mask[:, x0:x1].mean(1) >= need)
-        nx0, nx1 = _longest_run(mask[y0:y1, :].mean(0) >= need)
+        r = np.median(L[:, x0:x1], axis=1)
+        c = np.median(L[y0:y1, :], axis=0)
+        ny0, ny1 = _longest_run((r > lo) & (r < hi))
+        nx0, nx1 = _longest_run((c > lo) & (c < hi))
         if ny1 - ny0 < 0.2 * H or nx1 - nx0 < 0.2 * W:
-            break
+            return None
         y0, y1, x0, x1 = ny0, ny1, nx0, nx1
-    dy, dx = int(inset * (y1 - y0)), int(inset * (x1 - x0))
+    dy, dx = int(INSET * (y1 - y0)), int(INSET * (x1 - x0))
     return y0 + dy, y1 - dy, x0 + dx, x1 - dx
 
 
-def soil_crop(rgb):
-    y0, y1, x0, x1 = soil_box(soil_mask(rgb))
-    return rgb[y0:y1, x0:x1], (y0, y1, x0, x1)
+def soil_crop(rgb, centre_frac=0.9):
+    H, W = rgb.shape[:2]
+    box = soil_box(rgb)
+    if box is None or (box[1] - box[0]) * (box[3] - box[2]) < MIN_AREA * H * W:
+        h, w = int(H * centre_frac), int(W * centre_frac)
+        y, x = (H - h) // 2, (W - w) // 2
+        return rgb[y:y + h, x:x + w], (y, y + h, x, x + w), "centre"
+    y0, y1, x0, x1 = box
+    return rgb[y0:y1, x0:x1], box, "soil"

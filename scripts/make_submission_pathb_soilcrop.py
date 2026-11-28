@@ -5,9 +5,11 @@ both trained on one row per (soil, phone)); only the image region the 10 texture
 changes: soilgsd.soilcrop.soil_crop instead of the fixed 0.9 centre crop.
 
 Usage:  uv run python scripts/make_submission_pathb_soilcrop.py [--loso] [--save-crops N]
-  --loso         also print the single_phone LOSO score (expected 35.22; 36.24 with the centre crop)
-  --save-crops   write N test photos with their crop box to the run folder (check the iPhone framing!)
-Writes: runs/<stamp>_submission_pathb_soilcrop/{submission.csv, features.csv, crops_*.jpg}
+  --loso         also print the single_phone LOSO score (expected 35.78; 36.24 with the centre crop)
+  --save-crops   write every test photo with its crop box to crops/ in the run folder (check the iPhone framing!)
+Writes: runs/<stamp>_submission_pathb_soilcrop/{submission.csv, features.csv, crops/*.jpg}
+features.csv has one row per photo with the crop box, its share of the image (crop_frac) and the crop mode
+("soil", or "centre" when soilcrop fell back to the centre crop).
 """
 from dataclasses import replace
 from pathlib import Path
@@ -27,14 +29,25 @@ from soilgsd.soilcrop import soil_crop
 from soilgsd.submit import write_submission
 
 
-def soil_image(path, rho, cfg):
-    """pipeline.extract preprocessing without the centre crop, at cfg.target_rho, then the soil crop."""
+def _prepared(path, rho, cfg):
+    """pipeline.extract preprocessing before the crop: max_side downscale (rho rescaled)."""
     img = _load(path)
     if cfg.max_side and max(img.shape[:2]) > cfg.max_side:
         sc = cfg.max_side / max(img.shape[:2])
         img = cv2.resize(img, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
         rho *= sc
-    return soil_crop(resample_to(img, rho, cfg.target_rho))
+    return img, rho
+
+
+def soil_image_full_shape(path, rho, cfg):
+    img, rho = _prepared(path, rho, cfg)
+    return resample_to(img, rho, cfg.target_rho).shape[:2]
+
+
+def soil_image(path, rho, cfg):
+    """At cfg.target_rho, then the soil crop. -> (crop, box, mode)"""
+    img, rho = _prepared(path, rho, cfg)
+    return soil_crop(resample_to(img, rho, cfg.target_rho), cfg.tray_crop_frac)
 
 
 class EnsPhone:
@@ -50,7 +63,7 @@ class EnsPhone:
 def main():
     p = config.base_parser(__doc__)
     p.add_argument("--loso", action="store_true")
-    p.add_argument("--save-crops", type=int, default=0)
+    p.add_argument("--save-crops", action="store_true")
     a = p.parse_args()
     ycfg = config.load_config(a.config)
     cfg = Config.from_yaml(ycfg)
@@ -58,20 +71,28 @@ def main():
     info = photo_table(root)
     run_dir = config.new_run_dir(ycfg, "submission_pathb_soilcrop")
 
-    rows, saved = [], 0
+    rows = []
     for i, r in info.iterrows():
-        img, box = soil_image(r.file, r.rho, cfg)
-        rows.append(dict(split=r.split, sample_id=r.sample_id, phone=r.phone, file=r.name,
-                         box=box, **{f"t{j}": v for j, v in enumerate(texture_feats(img))}))
-        if r.split == "test" and saved < a.save_crops:
-            saved += 1
-            full = resample_to(_load(r.file), r.rho, cfg.target_rho).copy()
+        img, box, mode = soil_image(r.file, r.rho, cfg)
+        full_shape = soil_image_full_shape(r.file, r.rho, cfg)
+        frac = (box[1] - box[0]) * (box[3] - box[2]) / (full_shape[0] * full_shape[1])
+        rows.append(dict(split=r.split, sample_id=r.sample_id, phone=r.phone, photo=Path(r.file).name,
+                         box=box, crop_frac=round(frac, 3), crop_mode=mode,
+                         **{f"t{j}": v for j, v in enumerate(texture_feats(img))}))
+        if a.save_crops and r.split == "test":
+            im, rho = _prepared(r.file, r.rho, cfg)
+            full = resample_to(im, rho, cfg.target_rho).copy()
             y0, y1, x0, x1 = box
             cv2.rectangle(full, (x0, y0), (x1, y1), (255, 0, 0), 4)
-            cv2.imwrite(str(run_dir / f"crops_{Path(r.file).stem}.jpg"), cv2.cvtColor(full, cv2.COLOR_RGB2BGR))
+            (run_dir / "crops").mkdir(exist_ok=True)
+            cv2.imwrite(str(run_dir / "crops" / f"{r.sample_id}__{Path(r.file).stem}_{frac:.0%}_{mode}.jpg"),
+                        cv2.cvtColor(full, cv2.COLOR_RGB2BGR))
     F = pd.DataFrame(rows)
     F.to_csv(run_dir / "features.csv", index=False)
     tcols = [f"t{j}" for j in range(10)]
+    te = F[F.split == "test"]
+    if len(te):
+        print("test photos: crop_frac min %.2f, fallbacks to centre: %d" % (te.crop_frac.min(), (te.crop_mode == "centre").sum()))
 
     lab = load_labels(root)
     curve_of = {r[0]: clean_curve(np.asarray(r[1:], float)) for r in lab.itertuples(index=False)}

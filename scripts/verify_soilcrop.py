@@ -1,8 +1,8 @@
 """Check the soil-crop result: centre crop 0.9 vs soil-region crop, single_phone LOSO.
 
 Expected (24 training soils, 127 photos):
-    ens_phone single_phone LOSO   centre 36.24   soil 35.22   (paired diff -1.02, 95% CI about -2.1 to +0.1)
-    nested LOSO (9 candidates)    centre 38.23   soil 37.36
+    ens_phone single_phone LOSO   centre 36.24   soil 35.78   (paired diff -0.46, 95% CI about -1.9 to +0.9)
+    nested LOSO (9 candidates)    centre 38.23   soil 38.39
 
 single_phone: each held-out soil is predicted separately from each phone's photos; the soil's score is
 the mean over its phones, the CV score the mean over soils. Training rows are one per (soil, phone)
@@ -47,7 +47,7 @@ def feats_centre(path, rho, cfg):
 
 def feats_soil(path, rho, cfg):
     img, rho = prepared(path, rho, cfg)
-    return texture_feats(soil_crop(resample_to(img, rho, cfg.target_rho))[0])
+    return texture_feats(soil_crop(resample_to(img, rho, cfg.target_rho), cfg.tray_crop_frac)[0])
 
 
 # ---- heads: fit(X, curves, groups) / predict(rows of one unit) ----
@@ -167,7 +167,7 @@ def main():
     print("\n" + pd.DataFrame(rows).round(2).to_string(index=False))
     m, lo, hi = paired_boot(per_soil["soil"], per_soil["centre"])
     print(f"\nens_phone soil - centre: {m:+.2f}  (95% bootstrap {lo:+.2f} to {hi:+.2f})")
-    print("expected: ens_phone 36.24 -> 35.22, nested 38.23 -> 37.36")
+    print("expected: ens_phone 36.24 -> 35.78, nested 38.23 -> 38.39")
 
 
 if __name__ == "__main__":
