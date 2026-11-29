@@ -40,6 +40,7 @@ class Config:
     n_pca: int = 3                # r in Eq. 4
     ridge_alpha: float = 10.0
     tray_crop_frac: float = 0.9   # MVP stand-in for tray detection (center crop)
+    feature_crop: str = "centre"  # Path B features on: "centre" (tray_crop_frac) | "soil" (soilcrop.soil_crop)
     max_side: int = 4096          # downscale very large photos (rho is rescaled accordingly)
     blend_mode: str = "adaptive"  # "adaptive" | "pure_b"(w=0) | "hard"(w=1)
 
@@ -47,6 +48,7 @@ class Config:
     YAML_KEYS = {
         "tau_px": ("preprocess", "tau_px"),
         "tray_crop_frac": ("preprocess", "tray_crop_frac"),
+        "feature_crop": ("path_b", "feature_crop"),
         "max_side": ("preprocess", "max_side"),
         "mass_p": ("path_a", "mass_exponent_p"),
         "min_solidity": ("path_a", "solidity_min"),

@@ -44,6 +44,17 @@ class _CachedRegions:
         return self.regions
 
 
+def _path_b_feats(img, uncropped, rho, cfg, embedder):
+    """Path B input vector. "centre": the centre-cropped photo (unchanged behaviour). "soil": the soil-only
+    region of the uncropped photo, found at the working scale (falls back to the centre crop itself)."""
+    if cfg.feature_crop == "soil":
+        from .soilcrop import soil_crop
+        return image_feats(soil_crop(resample_to(uncropped, rho, cfg.target_rho), cfg.tray_crop_frac)[0], embedder)
+    if cfg.feature_crop != "centre":
+        raise ValueError(f"unknown feature_crop: {cfg.feature_crop}")
+    return image_feats(resample_to(img, rho, cfg.target_rho), embedder)
+
+
 def extract(s: Sample, segmenter, cfg: Config, embedder=None, cache_dir=None) -> Extracted:
     """Run the label-independent half once per sample (the slow part).
 
@@ -54,6 +65,8 @@ def extract(s: Sample, segmenter, cfg: Config, embedder=None, cache_dir=None) ->
     """
     embedder = embedder or SimpleEmbedder()
     prep = f"ms{cfg.max_side}_cr{cfg.tray_crop_frac}"
+    # feature cache key: the old key for "centre", so existing caches stay valid
+    fprep = prep if cfg.feature_crop == "centre" else f"{prep}_fc{cfg.feature_crop}"
     coarse, dcs, fv = CoarseResult(), [], []
     for p, rho in s.photos:
         img = _load(p)
@@ -61,26 +74,27 @@ def extract(s: Sample, segmenter, cfg: Config, embedder=None, cache_dir=None) ->
             sc = cfg.max_side / max(img.shape[:2])
             img = cv2.resize(img, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
             rho = rho * sc
+        uncropped = img
         img = center_crop(img, cfg.tray_crop_frac)
         seg, feat = segmenter, None
         if cache_dir is not None and not isinstance(p, np.ndarray):
             key = Path(p).stem
             emb_name = getattr(embedder, "name", type(embedder).__name__)
             mpath = Path(cache_dir) / "masks" / f"{segmenter.name}_{prep}" / f"{key}.npz"
-            fpath = Path(cache_dir) / "features" / f"{emb_name}_{prep}_rho{cfg.target_rho}" / f"{key}.npy"
+            fpath = Path(cache_dir) / "features" / f"{emb_name}_{fprep}_rho{cfg.target_rho}" / f"{key}.npy"
             if not mpath.exists():
                 save_regions(mpath, segmenter.segment(img))
             seg = _CachedRegions(load_regions(mpath))
             if fpath.exists():
                 feat = np.load(fpath)
             else:
-                feat = image_feats(resample_to(img, rho, cfg.target_rho), embedder)
+                feat = _path_b_feats(img, uncropped, rho, cfg, embedder)
                 fpath.parent.mkdir(parents=True, exist_ok=True)
                 tmp = fpath.with_name(fpath.name + ".tmp.npy")
                 np.save(tmp, feat)
                 tmp.replace(fpath)
         if feat is None:
-            feat = image_feats(resample_to(img, rho, cfg.target_rho), embedder)
+            feat = _path_b_feats(img, uncropped, rho, cfg, embedder)
         coarse = coarse.merge(measure(img, rho, seg, cfg))
         dcs.append(adaptive_crossover(rho, cfg.tau_px))
         fv.append(feat)
