@@ -4,7 +4,8 @@ Same model as scripts/make_submission_pathb_ext.py --model ens_phone (PathBExt l
 both trained on one row per (soil, phone)); only the image region the 10 texture features are computed on
 changes: soilgsd.soilcrop.soil_crop instead of the fixed 0.9 centre crop.
 
-Usage:  uv run python scripts/make_submission_pathb_soilcrop.py [--loso] [--save-crops N]
+Usage:  uv run python scripts/make_submission_pathb_soilcrop.py [--crop soil|centre] [--loso] [--save-crops]
+  --crop         soil (default here) or centre (the fixed tray_crop_frac crop, i.e. feature_crop=centre)
   --loso         also print the single_phone LOSO score (expected 35.72; 36.24 with the centre crop)
   --save-crops   write every test photo with its crop box to crops/ in the run folder (check the iPhone framing!)
 Writes: runs/<stamp>_submission_pathb_soilcrop/{submission.csv, features.csv, crops/*.jpg}
@@ -44,9 +45,15 @@ def soil_image_full_shape(path, rho, cfg):
     return resample_to(img, rho, cfg.target_rho).shape[:2]
 
 
-def soil_image(path, rho, cfg):
-    """At cfg.target_rho, then the soil crop. -> (crop, box, mode)"""
+def soil_image(path, rho, cfg, crop="soil"):
+    """At cfg.target_rho, then the soil crop (or the centre crop). -> (crop, box, mode)"""
     img, rho = _prepared(path, rho, cfg)
+    if crop == "centre":                     # as pipeline.extract: centre crop first, then resample
+        out = resample_to(center_crop(img, cfg.tray_crop_frac), rho, cfg.target_rho)
+        H, W = resample_to(img, rho, cfg.target_rho).shape[:2]
+        h, w = out.shape[:2]
+        y, x = (H - h) // 2, (W - w) // 2             # box drawn on the resampled full photo
+        return out, (y, y + h, x, x + w), "centre"
     return soil_crop(resample_to(img, rho, cfg.target_rho), cfg.tray_crop_frac)
 
 
@@ -64,16 +71,17 @@ def main():
     p = config.base_parser(__doc__)
     p.add_argument("--loso", action="store_true")
     p.add_argument("--save-crops", action="store_true")
+    p.add_argument("--crop", default="soil", choices=["soil", "centre"])
     a = p.parse_args()
     ycfg = config.load_config(a.config)
     cfg = Config.from_yaml(ycfg)
     root = config.kaggle_dir(ycfg)
     info = photo_table(root)
-    run_dir = config.new_run_dir(ycfg, "submission_pathb_soilcrop")
+    run_dir = config.new_run_dir(ycfg, f"submission_pathb_{a.crop}crop")
 
     rows = []
     for i, r in info.iterrows():
-        img, box, mode = soil_image(r.file, r.rho, cfg)
+        img, box, mode = soil_image(r.file, r.rho, cfg, a.crop)
         full_shape = soil_image_full_shape(r.file, r.rho, cfg)
         frac = (box[1] - box[0]) * (box[3] - box[2]) / (full_shape[0] * full_shape[1])
         rows.append(dict(split=r.split, sample_id=r.sample_id, phone=r.phone, photo=Path(r.file).name,
@@ -106,7 +114,7 @@ def main():
         for s in lab[ID_COLUMN]:
             m = EnsPhone().fit(X[g != s], C[g != s], g[g != s])
             per.append(np.mean([emd(curve_of[s], m.predict(x)) for x in X[g == s]]))
-        print(f"single_phone LOSO (ens_phone, soil crop): {np.mean(per):.2f}")
+        print(f"single_phone LOSO (ens_phone, {a.crop} crop): {np.mean(per):.2f}")
 
     teU = unit[unit.split == "test"]
     if teU.empty:
