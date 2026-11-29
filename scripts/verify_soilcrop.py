@@ -1,8 +1,8 @@
 """Check the soil-crop result: centre crop 0.9 vs soil-region crop, single_phone LOSO.
 
 Expected (24 training soils, 127 photos):
-    ens_phone single_phone LOSO   centre 36.24   soil 35.78   (paired diff -0.46, 95% CI about -1.9 to +0.9)
-    nested LOSO (9 candidates)    centre 38.23   soil 38.39
+    ens_phone single_phone LOSO   centre 36.24   soil 35.72
+    nested LOSO (9 candidates)    centre 38.23   soil 38.84
 
 single_phone: each held-out soil is predicted separately from each phone's photos; the soil's score is
 the mean over its phones, the CV score the mean over soils. Training rows are one per (soil, phone)
@@ -167,7 +167,7 @@ def main():
     print("\n" + pd.DataFrame(rows).round(2).to_string(index=False))
     m, lo, hi = paired_boot(per_soil["soil"], per_soil["centre"])
     print(f"\nens_phone soil - centre: {m:+.2f}  (95% bootstrap {lo:+.2f} to {hi:+.2f})")
-    print("expected: ens_phone 36.24 -> 35.78, nested 38.23 -> 38.39")
+    print("expected: ens_phone 36.24 -> 35.72, nested 38.23 -> 38.84")
 
 
 if __name__ == "__main__":

@@ -13,8 +13,9 @@ Works on the image already resampled to the Path B working scale (4.6 px/mm). La
 import numpy as np
 import cv2
 
-DARK = 0.6        # a row/col is rim when its median brightness < DARK x soil median
+DARK = 0.75       # a row/col is rim when its median brightness < DARK x soil median (tray inner wall reaches ~0.65)
 BRIGHT = 1.35     # ... or > BRIGHT x soil median (and > 200): lighting strip, white tray edge
+WHITE = 240       # ... or > WHITE whatever the soil: near-white rows are never soil (pale soils, median > 178)
 MIN_AREA = 0.4    # smaller boxes fall back to the centre crop
 INSET = 0.03
 
@@ -42,7 +43,7 @@ def soil_box(rgb, iters=3):
     L = _lightness(rgb)
     H, W = L.shape
     med = float(np.median(L[H // 4: 3 * H // 4, W // 4: 3 * W // 4]))
-    lo, hi = DARK * med, max(BRIGHT * med, 200.0)
+    lo, hi = DARK * med, min(max(BRIGHT * med, 200.0), WHITE)
     y0, y1, x0, x1 = 0, H, 0, W
     for _ in range(iters):
         r = np.median(L[:, x0:x1], axis=1)

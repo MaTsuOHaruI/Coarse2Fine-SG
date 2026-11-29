@@ -5,7 +5,7 @@ both trained on one row per (soil, phone)); only the image region the 10 texture
 changes: soilgsd.soilcrop.soil_crop instead of the fixed 0.9 centre crop.
 
 Usage:  uv run python scripts/make_submission_pathb_soilcrop.py [--loso] [--save-crops N]
-  --loso         also print the single_phone LOSO score (expected 35.78; 36.24 with the centre crop)
+  --loso         also print the single_phone LOSO score (expected 35.72; 36.24 with the centre crop)
   --save-crops   write every test photo with its crop box to crops/ in the run folder (check the iPhone framing!)
 Writes: runs/<stamp>_submission_pathb_soilcrop/{submission.csv, features.csv, crops/*.jpg}
 features.csv has one row per photo with the crop box, its share of the image (crop_frac) and the crop mode
