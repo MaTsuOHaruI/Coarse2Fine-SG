@@ -1,0 +1,41 @@
+% Main comparison table: standard baselines vs. the methods implemented in this project.
+% Needs \usepackage{booktabs} and \usepackage{multirow} in the preamble.
+% Every number comes from results/results.csv and the per-soil files under runs/ (Nov 30, 2026).
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+ & & & \multicolumn{3}{c}{LOSO CV, EMD $\downarrow$} & \multicolumn{2}{c}{Kaggle LB $\downarrow$} \\
+\cmidrule(lr){4-6}\cmidrule(l){7-8}
+Group & Method & SAM & All (24) & Gravelly (14) & Fine (10) & Public & Private \\
+\midrule
+\multirow{2}{*}{Baselines}
+ & Constant (equal mass per class, organisers') & -- & 102.02 & 95.40 & 111.30 & -- & -- \\
+ & Mean training curve & -- & 89.89 & 81.08 & 102.22 & 102.37 & 83.61 \\
+\midrule
+\multirow{3}{*}{Path B only}
+ & Ridge on PCA scores, Eq.~4 (pure\_b) & -- & 42.77 & 44.68 & 40.09 & \textbf{45.32}$^{a}$ & \textbf{60.95}$^{a}$ \\
+ & Ridge on PCA scores, SAM coarse statistics & \checkmark & 42.97 & 44.63 & 40.63 & -- & -- \\
+ & ens\_phone: EMD-loss head + $k$NN median ($k{=}5$)$^{b}$ & -- & 36.24 & 32.60 & 41.33 & 80.75 & 67.12 \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{Hybrid\\A + B + C, Eq.~5}}
+ & Classical segmenter, adaptive $w$ & -- & 43.65 & 46.37 & 39.84 & -- & -- \\
+ & SAM, hard stitch ($w{=}1$) & \checkmark & 42.57 & 44.14 & 40.37 & -- & -- \\
+ & SAM, adaptive $w$ ($\kappa{=}3$) & \checkmark & 42.59 & 44.14 & 40.42 & 46.44$^{c}$ & 72.67$^{c}$ \\
+\midrule
+\multirow{3}{*}{\shortstack[l]{Coarse-share\\correction}}
+ & B1: coarse statistics up-weighted ($s{=}2$)$^{\dagger}$ & \checkmark & 44.43 & 44.70 & 44.07 & -- & -- \\
+ & B2: $P(6.3)$ from SAM coverage ($w{=}0.75$)$^{\dagger}$ & \checkmark & 41.20 & 39.32 & 43.83 & -- & -- \\
+ & Nested selection over hybrid, B1, B2 & \checkmark & 42.29 & 40.43 & 44.89 & -- & -- \\
+\bottomrule
+\end{tabular}
+\caption{Standard baselines and the methods implemented in this project. Log-weighted EMD (Eq.~1 of the proposal), lower is better. CV is leave-one-soil-out over the 24 Kaggle training soils, at a fixed crossover $d_c{=}6.3$\,mm. Gravelly means more than 5\,\% of the mass at 6.3\,mm and up. The public leaderboard covers about 30\,\% of the 10 test soils (about 3 soils), and the private leaderboard the other 7, so a difference of a few points on the public board is within noise. The final score is the best private score among the two selected entries (60.95).
+$^{a}$File regenerated from the repository; an earlier upload of the same method with an unrecorded configuration scored 46.62 public and 75.60 private (\cref{sec:failure}).
+$^{b}$Different protocol: each held-out soil is predicted separately from each phone. The model was picked post hoc as the best of several heads; the nested estimate is 38.23. Its leaderboard failure is analysed in \cref{sec:failure}.
+$^{c}$On the test photos the adaptive crossover (Eq.~2 of the proposal) gives $d_c{=}2$\,mm, with $w{=}0.87$--$0.998$; this setting is not validated by CV, which runs at 6.3\,mm.
+$^{\dagger}$Best point of a small grid, not nested; the nested row below accounts for the choice.
+B2 changes the curve below $d_c$ and so departs from Eq.~5.}
+\label{tab:results}
+\end{table*}
