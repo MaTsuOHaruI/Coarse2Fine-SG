@@ -3,8 +3,8 @@
 Inputs:
   runs/20261127_015722_overlays/Motorola_Edge_H368_01.png, Motorola_Edge_H037_01.png
       SAM mask overlays written by scripts/show_masks.py (green = kept grain).
-  Curve values for H371 and H038: PROJECT.md section 4.11, "Example with a case",
-      from run 20261130_012958_coarse_share (LOSO fold, held-out soil).
+  Curve values for H371 and H038: from run 20261130_012958_coarse_share
+      (LOSO fold, held-out soil; hybrid and B2 w = 0.75 rows).
 Output:
   fig_qual.pdf (two rows: overlays, then predicted vs. true curves on a log axis).
 
@@ -20,7 +20,7 @@ from PIL import Image
 
 SIEVES_MM = [0.002, 0.0063, 0.02, 0.063, 0.2, 0.63, 2, 6.3, 20, 63, 200]
 
-# % passing at SIEVES_MM, copied from PROJECT.md 4.11 (rounded to 0.1 there).
+# % passing at SIEVES_MM, from run 20261130_012958_coarse_share (rounded to 0.1).
 CURVES = {
     "H371": {
         "true": [1.2, 2.5, 5.8, 8.9, 12.8, 20.0, 33.0, 58.2, 87.2, 100, 100],
