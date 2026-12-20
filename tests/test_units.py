@@ -205,3 +205,108 @@ def test_write_submission_checks_ids_and_curves(tmp_path):
 
 def test_sieve_constants_agree():
     assert np.allclose([float(c) for c in SIEVE_COLUMNS], SIEVES)
+
+
+# ---- promised baselines (scripts/promised_baselines.py) ----
+def test_d_value_exact_at_sieve_and_censored():
+    from soilgsd.metrics import d_value
+    p = np.array([5, 8, 12, 20, 30, 45, 60, 75, 90, 100, 100.0])
+    assert d_value(p, 60) == pytest.approx((2.0, False))           # P(2 mm) = 60 exactly
+    assert d_value(p, 30) == pytest.approx((0.2, False))
+    d, cens = d_value(p, 10)                                        # halfway between 8 and 12 in log size
+    assert not cens and d == pytest.approx(10 ** (0.5 * (np.log10(0.0063) + np.log10(0.02))))
+    assert d_value(p, 4) == (0.002, True)                           # below P(0.002): censored, clipped
+
+
+def test_weibull_fit_recovers_parameters():
+    from soilgsd.baselines import fit_weibull, weibull_curve
+    for theta in ([0.5, np.log(0.7)], [-1.2, np.log(1.4)]):
+        est, ok = fit_weibull(weibull_curve(np.array(theta)))
+        assert ok and est == pytest.approx(theta, abs=1e-3)
+
+
+def test_weibull_regression_returns_valid_curve():
+    from soilgsd.baselines import weibull_curve, weibull_regression
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(12, 5))
+    C = np.stack([weibull_curve(np.array([0.3 * x[0], np.log(0.8)])) for x in X])
+    p = weibull_regression(X, C)(X[0])
+    assert p.shape == (11,) and np.all(np.diff(p) >= 0) and p[-1] == 100.0
+    assert emd(C[0], p) < 5.0
+
+
+def test_rosin_rammler_truncated_fit_recovers_parameters():
+    from soilgsd.baselines import fit_tail
+    rng = np.random.default_rng(0)
+    x0, n, dc = 8.0, 1.5, 6.3
+    s = x0 * (-np.log(rng.random(100000))) ** (1 / n)
+    s = s[s >= dc][:5000]                                           # only grains above d_c are seen
+    _, th, ok = fit_tail(s, np.ones_like(s), dc, "rr")
+    assert ok and np.exp(th) == pytest.approx([x0, n], rel=0.05)
+
+
+def test_swebrec_truncated_fit_recovers_parameters():
+    from soilgsd.baselines import fit_tail
+    rng = np.random.default_rng(1)
+    xmax, x50, b, dc = 60.0, 10.0, 2.0, 6.3
+    F = rng.random(100000)
+    s = xmax * np.exp(-((1 - F) / F) ** (1 / b) * np.log(xmax / x50))   # inverse Swebrec CDF
+    s = s[s >= dc][:5000]
+    _, th, ok = fit_tail(s, np.ones_like(s), dc, "swebrec")
+    est = [s.max() * (1 + np.exp(th[0])), np.exp(th[1]), 1 + np.exp(th[2])]
+    assert ok and est == pytest.approx([xmax, np.log(xmax / x50), b], rel=0.1)
+
+
+def test_parametric_tail_falls_back_without_grains():
+    from soilgsd.baselines import parametric_tail
+    fallback = 100.0 * np.arange(1, 12) / 11
+    p, status = parametric_tail(grains([2.0, 5.0]), 6.3, "rr", fallback)
+    assert status == "no_grains" and p == pytest.approx(fallback)
+    p, status = parametric_tail(grains([7.0, 9.0]), 6.3, "rr", fallback)
+    assert status == "too_few"
+
+
+def test_texture_only_uses_texture_columns_only():
+    from soilgsd.baselines import texture_only
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(10, 67))
+    C = np.stack([random_curve(rng) for _ in range(10)])
+    x = X[0].copy()
+    p1 = texture_only(X, C)(x)
+    x[:48] += 100.0                                                  # thumbnail, colour, coarse stats changed
+    x[58:] -= 100.0
+    assert texture_only(X, C)(x) == pytest.approx(p1)
+
+
+def test_tail_fit_uses_mass_weights():
+    """Integer mass weights must act like repeated grains; a fit that ignored the weights would differ."""
+    from soilgsd.baselines import fit_tail
+    rng = np.random.default_rng(2)
+    s = 8.0 * (-np.log(rng.random(20000))) ** (1 / 1.5)
+    s = s[s >= 6.3][:800]
+    m = np.where(s > np.median(s), 3.0, 1.0)                         # heavier weight on the larger grains
+    _, th_w, _ = fit_tail(s, m, 6.3, "rr")
+    _, th_rep, _ = fit_tail(np.repeat(s, m.astype(int)), np.ones(int(m.sum())), 6.3, "rr")
+    _, th_eq, _ = fit_tail(s, np.ones_like(s), 6.3, "rr")
+    assert th_w == pytest.approx(th_rep, abs=1e-3)
+    assert not np.allclose(th_w, th_eq, atol=1e-2)
+
+
+def test_stitch_variant_holds_w_at_mass_value():
+    """promised_baselines.stitch_variant(fixed_neff=True): w equals n_eff(mass) / (n_eff(mass) + kappa)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from promised_baselines import stitch_variant
+    rng = np.random.default_rng(3)
+    b = rng.uniform(6.5, 40.0, 30)
+    a = b * rng.uniform(1.0, 2.0, 30)
+    coarse = CoarseResult(b, a * b ** 2, rng.uniform(20.0, 900.0, 30), 1e5)
+    cfg = Config()
+    w_mass = coarse.n_eff / (coarse.n_eff + cfg.kappa)
+    pB = random_curve(rng)
+    for name in ("ab3", "area", "count"):
+        _, w = stitch_variant(pB, coarse, name, cfg, fixed_neff=True)
+        assert w == pytest.approx(w_mass, rel=1e-12)
+    _, w_coupled = stitch_variant(pB, coarse, "count", cfg, fixed_neff=False)
+    assert w_coupled == pytest.approx(30 / (30 + cfg.kappa))
