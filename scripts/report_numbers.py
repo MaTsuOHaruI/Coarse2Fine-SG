@@ -23,6 +23,13 @@ OVERLAY_GOOD = "20261220_154720_overlays"        # H366, H372
 OVERLAY_A2 = "20261220_153149_overlays"          # H037, H038, H637, G190
 EXTRACTED = "extracted_sam_vit_b_t1024_o256_ms4096_cr0.9_k3.0.pkl"
 KAPPA = 3.0                                      # Config.kappa used by every stitched submission
+PB = {  # scripts/promised_baselines.py, one run per item
+    "texture": "20261220_185735_promised_baselines",
+    "weighting": "20261220_190129_promised_baselines",
+    "dvalues": "20261220_190546_promised_baselines",
+    "weibull": "20261220_190923_promised_baselines",
+    "tail": "20261220_191848_promised_baselines",
+}
 
 
 class Numbers:
@@ -155,6 +162,74 @@ def coarse_share(N):
     N.put("NestedFineHyb", summary_value(summ, r"fine \(10\): nested [0-9.]+ vs hybrid ([0-9.]+)"), str(summ.relative_to(ROOT)))
 
 
+def boot(N, stem, summ, label):
+    """Paired-bootstrap line 'label: d  95% CI [lo, hi]' of a summary.txt -> macros stem+Diff/Lo/Hi."""
+    src = str(summ.relative_to(ROOT))
+    pat = re.escape(label) + r": ([+-][0-9.]+)  95% CI \[([+-][0-9.]+), ([+-][0-9.]+)\]"
+    m = re.search(pat, summ.read_text(encoding="utf-8"))
+    if not m:
+        raise ValueError(f"{summ}: no bootstrap line {label}")
+    for i, suffix in enumerate(("Diff", "Lo", "Hi"), start=1):
+        N.put(stem + suffix, float(m.group(i)), src, "{:+.2f}")
+
+
+def promised(N):
+    """Promised baselines and ablations (scripts/promised_baselines.py, PROJECT.md 4.12)."""
+    run = PB["texture"]
+    N.put("TexOnly", N.cv(f"{run}/texture_only"), f"{run}/texture_only")
+    boot(N, "TexOnly", RUNS / run / "summary.txt", "texture_only - pure_b")
+
+    run = PB["weighting"]                        # G_coarse weighting, w held at the mass-based value
+    summ = RUNS / run / "summary.txt"
+    for stem, k in {"GMass": "mass", "GAbThree": "ab3", "GArea": "area", "GCount": "count"}.items():
+        N.put(stem, N.cv(f"{run}/G_{k}"), f"{run}/G_{k}")
+        N.put(stem + "Above", summary_value(summ, rf"G_{k} .*from 6\.3 up ([0-9.]+)"), str(summ.relative_to(ROOT)))
+        if k != "mass":
+            boot(N, stem, summ, f"G_{k} - G_mass")
+
+    run = PB["dvalues"]                          # D10 / D50 / D60 errors, decades, medians
+    for m in ("mean_curve", "pure_b", "adaptive"):
+        N.cv(f"{run}/dvalues_{m}")                   # the results row must exist
+    S = pd.read_csv(RUNS / run / "dvalues_summary.csv").set_index(["method", "q"])
+    src = f"runs/{run}/dvalues_summary.csv"
+    for mstem, m in {"Mean": "mean_curve", "PureB": "pure_b", "Adapt": "adaptive"}.items():
+        for qstem, q in {"Ten": 10, "Fifty": 50, "Sixty": 60}.items():
+            N.put("D" + mstem + qstem, S.loc[(m, q), "median"], src)
+    N.put("DPureBGravSixty", S.loc[("pure_b", 60), "grav_median"], src)
+    N.put("DAdaptGravSixty", S.loc[("adaptive", 60), "grav_median"], src)
+    N.put("DTrueCensTen", int(S.loc[("pure_b", 10), "true_cens"]), src, "{:d}")
+    L = pd.read_csv(RUNS / run / "dvalues.csv")
+    srcl = f"runs/{run}/dvalues.csv"
+    N.put("DBothCens", L[L.cens_true & L.cens_pred].sample_id.nunique(), srcl + ", soils censored on both sides (any method, q)", "{:d}")
+    W = L.pivot_table(index=["sample_id", "q"], columns="method", values="D_pred_mm")
+    moved = (W.adaptive - W.pure_b).abs() > 1e-9                  # soils where the stitch moves D_q
+    for qstem, q in {"Ten": 10, "Fifty": 50, "Sixty": 60}.items():
+        N.put("DMoved" + qstem, int(moved.xs(q, level="q").sum()), srcl + f", adaptive D{q} differs from pure_b", "{:d}")
+
+    run = PB["weibull"]                          # Weibull regression and the two curve-family floors
+    N.put("Weibull", N.cv(f"{run}/weibull_regression"), f"{run}/weibull_regression")
+    boot(N, "Weibull", RUNS / run / "summary.txt", "weibull_regression - pure_b")
+    N.put("WeibullFloor", N.cv(f"{run}/weibull_fit_floor"), f"{run}/weibull_fit_floor")
+    N.put("PcaFloor", N.cv(f"{run}/pca_r3_floor"), f"{run}/pca_r3_floor")
+
+    run = PB["tail"]                             # Rosin-Rammler / Swebrec extrapolation, no learned part
+    per = pd.read_csv(RUNS / run / "per_soil.csv", index_col=0)
+    src = f"runs/{run}/per_soil.csv"
+    g = per[per.gravelly]
+    for stem, k in {"TailRR": "tail_rosin_rammler", "TailSw": "tail_swebrec"}.items():
+        N.put(stem, N.cv(f"{run}/{k}"), f"{run}/{k}")
+        boot(N, stem, RUNS / run / "summary.txt", f"{k} - mean_curve")
+        N.put(stem + "Grav", g[k].mean(), src)
+        N.put(stem + "Fine", per[~per.gravelly][k].mean(), src)
+    st = per["tail_swebrec_status"]
+    N.put("TailNFit", int(st.isin(["fit", "fit_at_bound"]).sum()), src, "{:d}")
+    N.put("TailSwAtBound", int((st == "fit_at_bound").sum()), src, "{:d}")
+    N.put("TailNoFit", int((~st.isin(["fit", "fit_at_bound"])).sum()), src, "{:d}")
+    if not (per["tail_rosin_rammler_status"].isin(["fit", "fit_at_bound"]) == st.isin(["fit", "fit_at_bound"])).all():
+        raise ValueError("the two tail forms fell back on different soils")
+    N.put("TailMeanGrav", g["mean_curve"].mean(), src)
+
+
 def resolution_sim(N):
     """Synthetic resolution simulation, 13.9 px/mm (the test scale): adaptive minus fixed d_c (PROJECT.md 5.1)."""
     base = "20261127_160450_resolution_sim/rho13.9_"
@@ -248,10 +323,17 @@ def results_table(N, out_path):
     cs = pd.read_csv(RUNS / "20261130_012958_coarse_share" / "per_soil.csv", index_col=0)
     ph = pd.read_csv(RUNS / "20261129_pathb_single_phone_perphone" / "by_phone_raw.csv")
     ens = ph[ph.crop == "centre"].groupby("soil").emd.mean()
+    pbt = pd.read_csv(RUNS / PB["texture"] / "per_soil.csv", index_col=0)
+    pbw = pd.read_csv(RUNS / PB["weibull"] / "per_soil.csv", index_col=0)
+    pbtail = pd.read_csv(RUNS / PB["tail"] / "per_soil.csv", index_col=0)
     dash = "--"
     rows = [  # (group, method, SAM?, per-soil series, source, public, private)
         ("Baselines", "Constant (organisers')", False, const, "constant_curve", dash, dash),
         ("", "Mean training curve", False, cls.mean_curve, "loso_classical", r"\nMeanPub", r"\nMeanPriv"),
+        ("", "Texture only (ridge, 10 values)", False, pbt.texture_only, "promised texture", dash, dash),
+        ("", "Weibull regression (GRAI-style)", True, pbw.weibull_regression, "promised weibull", dash, dash),
+        ("", "Rosin--Rammler tail (no learning)", True, pbtail.tail_rosin_rammler, "promised tail", dash, dash),
+        ("", r"Swebrec tail (no learning)$^{s}$", True, pbtail.tail_swebrec, "promised tail", dash, dash),
         ("Path B", r"pure\_b (ridge, \cref{eq:pathb})", False, cls.pure_b, "loso_classical",
          r"\textbf{\nPureBPub}", r"\textbf{\nPureBPriv}"),
         ("", r"pure\_b, SAM coarse statistics", True, sam.pure_b, "loso_sam", dash, dash),
@@ -286,6 +368,7 @@ Group & Method & SAM & All (24) & Gravelly (\nNGravelly) & Fine (\nNFine) & Publ
 \caption{Baselines and our models. Log-weighted EMD (\cref{eq:emd}), lower is better. CV is LOSO over the 24 training soils at $d_c{=}6.3$\,mm. The public board covers about 3 of the 10 test soils, so differences of a few points there are noise. Our final score is the best private score of the two selected entries (\nPureBPriv).
 $^{b}$single\_phone protocol: each held-out soil is predicted from each phone separately; picked post hoc among several heads (nested: \nEnsNested).
 $^{c}$Uploaded with the adaptive crossover, $d_c{=}\nTestDc$\,mm on every test soil (\cref{sec:dc}); not the setting CV validates.
+$^{s}$\nTailSwAtBound of \nTailNFit fits end on the edge of the parameter box, so the score depends on the chosen bounds and is not a property of the Swebrec form.
 $^{\dagger}$Best point of a small grid, not nested; the nested row accounts for the choice. B2 changes the curve below $d_c$ and departs from \cref{eq:stitch}.}
 \label{tab:main}
 \end{table*}
@@ -298,7 +381,7 @@ def main():
     p.add_argument("--out", default=str(ROOT / "docs" / "final_report" / "numbers.tex"))
     a = p.parse_args()
     N = Numbers()
-    for part in (kaggle_rows, sam_loso, ceiling, coarse_share, resolution_sim, test_weights, overlays, lab_facts):
+    for part in (kaggle_rows, sam_loso, ceiling, coarse_share, promised, resolution_sim, test_weights, overlays, lab_facts):
         part(N)
     results_table(N, Path(a.out).with_name("results_table.tex"))
     names = [n for n, _, _ in N.out]
