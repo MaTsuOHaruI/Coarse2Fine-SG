@@ -1,0 +1,25 @@
+% Response to the proposal feedback, for the progress report (Dec 2).
+% Paste into the "Changes since the proposal" / "Plan" part. Needs booktabs and cleveref (already in the proposal preamble).
+% Fill in the [..] placeholders from results/results.csv before submitting.
+
+\noindent\textbf{Priorities and fallbacks.} Following the feedback on the proposal, we split the work into tiers. Each tier yields a submission that stands on its own if the next tier fails (\cref{tab:tiers}). Tier~0 is done: the mean training curve scores 89.9 EMD in leave-one-soil-out cross-validation, and Path~B alone (a ridge head on texture and colour features) scores 42.8. Tier~1 hardens Path~B with nested cross-validation and DINOv2 features. Tier~2 adds SAM and the stitch at a \emph{fixed} crossover $d_c{=}6.3$\,mm, the only crossover the training labels can check. Tier~3 lowers the crossover to $d_c{=}2$\,mm on test photos only if the resolution simulation below shows a gain. Tier~4, external pretraining and the full ablation set, comes after the Kaggle deadline. If time runs short we keep three ablations: with vs.\ without coarse statistics, fixed vs.\ adaptive $d_c$, and Path~B alone vs.\ the hybrid.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}clll@{}}
+\toprule
+Tier & Content & Status & Fallback\\
+\midrule
+0 & Mean curve, Path B ridge & done & --\\
+1 & Nested CV, DINOv2 & [..] & ridge, texture only\\
+2 & SAM + stitch, $d_c{=}6.3$ & [..] & Path B only\\
+3 & Adaptive $d_c$ (2\,mm on test) & planned & fixed 6.3\,mm\\
+4 & Pretraining, ablations & planned & 3 key ablations\\
+\bottomrule
+\end{tabular}
+\caption{Work tiers. Final Kaggle submissions use tier 2 at most.}
+\label{tab:tiers}
+\end{table}
+
+\noindent\textbf{Validating the stitch across resolutions.} Training photos are at about 4.6\,px/mm and test photos at 13.9--19.5\,px/mm, and no labelled photo exists at test resolution, so the Kaggle data cannot test $d_c{=}2$\,mm. We simulate it with labelled photos taken \emph{above} test resolution. FRDR photos (about 25\,px/mm, sieved labels) are downsampled by area averaging to 19.5, 13.9 and 4.6\,px/mm, and the full pipeline runs at each scale with its own $d_c$. We report (i)~the EMD of the stitched curve and the per-sieve error at each scale, comparing adaptive $d_c$ with fixed 6.3\,mm, and (ii)~the consistency of Path~A: the coarse curve on grains of 6.3\,mm and up should not change with scale, and a drift would mean the segmenter, not the soil, sets the measurement. Synthetic trays with exact labels, rendered at 25\,px/mm and downsampled the same way, serve as a sanity check before FRDR. Downsampling the Kaggle photos further (to 3 and 2\,px/mm) only shows how the error grows as resolution falls, so we report it as supporting evidence. Plain downsampling does not reproduce a different phone's optics, noise and compression, so we add a blur and JPEG variant and state this limit in the report.
