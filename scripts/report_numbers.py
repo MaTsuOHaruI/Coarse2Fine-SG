@@ -230,6 +230,82 @@ def promised(N):
     N.put("TailMeanGrav", g["mean_curve"].mean(), src)
 
 
+LCO = "20261207_195141_leave_cluster_out"       # Haruki's rows (Colab run)
+LCO_LOCAL = "20261221_021244_leave_cluster_out"  # local rerun of scripts/leave_cluster_out.py; same 16 values, has the CIs
+PHONE = "20261220_054631_phone_shift_blocks"
+SUB_ENS = "20261129_221133_submission_pathb_centrecrop"   # ens_phone upload (kaggle_20261130/pathb_ens_phone_centre)
+SUB_PUREB = "20261130_003051_submission_pure_b"           # pure_b upload (kaggle_20261130b/pure_b_classical)
+IPHONE14_GRAVELS = {"Aud": "HPC_Audorfring", "Mue": "HPC_Muenster_BS6_9_0-10m", "Lidl": "HPC_Testfeld Lidl WHV"}
+GRAVEL_CLUSTER = ("H366", "H367", "H368", "H371", "H372")  # the training gravels named in the ens_phone paragraph
+
+
+def note_value(N, run_name, pattern, fmt="{:.2f}", macro=None):
+    """First regex group of `pattern` in a results row's notes -> macro (if given) and float."""
+    m = re.search(pattern, N.row(run_name)["notes"])
+    if not m:
+        raise ValueError(f"{run_name}: notes do not match {pattern}")
+    v = float(m.group(1))
+    if macro:
+        N.put(macro, v, f"{run_name} notes", fmt)
+    return v
+
+
+def haruki_pathb(N):
+    """Path B results and the ens_phone failure (Haruki's text, split into main.tex Dec 21)."""
+    # coarse-statistics ablation: CIs from the local rerun (identical values to Haruki's rows)
+    N.row(f"{LCO_LOCAL}/coarse_ablation_ci")                # provenance row must exist
+    summ = RUNS / LCO_LOCAL / "summary.txt"
+    src = str(summ.relative_to(ROOT))
+    for proto, P in (("loso", "Loso"), ("lco", "Lco")):
+        for base, B in (("pure_b", "PureB"), ("hybrid", "Hyb")):
+            pat = rf"{proto}\s+{base}_nocoarse - {base}: ([+-][0-9.]+) \[([+-][0-9.]+), ([+-][0-9.]+)\]"
+            m = re.search(pat, summ.read_text(encoding="utf-8"))
+            if not m:
+                raise ValueError(f"{summ}: no line {proto} {base}")
+            for i, suf in enumerate(("Diff", "Lo", "Hi"), start=1):
+                N.put("NoCoarse" + P + B + suf, float(m.group(i)), src, "{:+.2f}")
+    note_value(N, f"{LCO}/lco_pure_b_nocoarse", r"gravel ([0-9.]+)", "{:.1f}", "NoCoarseLcoGrav")
+    note_value(N, f"{LCO}/lco_pure_b", r"gravel ([0-9.]+)", "{:.1f}", "PureBLcoGrav")
+    # leave-cluster-out
+    for stem, k in {"LcoEns": "lco_ens_phone", "LcoEnsKnn": "lco_ens_phone_knn_half", "LcoEnsEmd": "lco_ens_phone_emd_half",
+                    "LcoPureB": "lco_pure_b", "LcoHyb": "lco_hybrid", "LcoMean": "lco_mean_curve",
+                    "LosoEns": "loso_ens_phone", "LosoPureB": "loso_pure_b", "LosoHyb": "loso_hybrid", "LosoMean": "loso_mean_curve"}.items():
+        N.put(stem, N.cv(f"{LCO}/{k}"), f"{LCO}/{k}")
+    note_value(N, f"{LCO}/lco_ens_phone_knn_half", r"gravel ([0-9.]+)", "{:.2f}", "LcoEnsKnnGrav")
+    L = labels()
+    n_grav = int((L["2"] < 40).sum())                    # leave_cluster_out.group_of: gravel = P(2 mm) < 40
+    N.put("NLcoGravel", n_grav, "training labels, P(2 mm) < 40", "{:d}")
+    N.put("GravelCopies", n_grav - 1, "training labels: other soils in the gravel group", "{:d}")
+    # phone shift by feature block
+    for stem, b in {"Thumb": "thumbnail", "Tex": "texture", "Col": "colour"}.items():
+        run = f"{PHONE}/{b}"
+        note_value(N, run, r"gap ([0-9.]+) between-soil SDs", "{:.2f}", "PhoneGap" + stem)
+        note_value(N, run, r"iPhone 14 ([0-9.]+) %", "{:.1f}", "OutRange" + stem + "Fourteen")
+        note_value(N, run, r"iPhone 14 [0-9.]+ %, iPhone 16 ([0-9.]+) %", "{:.1f}", "OutRange" + stem + "Sixteen")
+    note_value(N, f"{PHONE}/texture", r"\(([0-9]+) soils with both phones\)", "{:.0f}", "NBothPhones")
+    # ens_phone against pure_b on the test set: the two uploaded files
+    from soilgsd.metrics import emd
+    E = pd.read_csv(RUNS / SUB_ENS / "submission.csv", index_col=0)
+    B = pd.read_csv(RUNS / SUB_PUREB / "submission.csv", index_col=0).loc[E.index]
+    src = f"runs/{SUB_ENS} vs runs/{SUB_PUREB} submission.csv"
+    d = pd.Series({s: emd(E.loc[s].to_numpy(float), B.loc[s].to_numpy(float)) for s in E.index})
+    grav = list(IPHONE14_GRAVELS.values())
+    N.put("EnsPubGap", N.lb("kaggle_20261130/pathb_ens_phone_centre") - N.lb("kaggle_20261130b/pure_b_classical"),
+          "public: ens_phone minus pure_b", "{:.1f}")
+    N.put("EnsDistGravMin", d[grav].min(), src, "{:.0f}")
+    N.put("EnsDistGravMax", d[grav].max(), src, "{:.0f}")
+    N.put("EnsDistSandMin", d.drop(grav).min(), src, "{:.0f}")
+    N.put("EnsDistSandMax", d.drop(grav).max(), src, "{:.0f}")
+    N.put("NSandTest", len(d) - len(grav), src, "{:d}")
+    N.put("EnsGravPTwoMin", E.loc[grav, "2"].min(), src, "{:.0f}")
+    N.put("EnsGravPTwoMax", E.loc[grav, "2"].max(), src, "{:.0f}")
+    N.put("EnsGravPTwenty", E.loc[grav, "20"].mean(), src + ", mean over the 3 gravels", "{:.0f}")
+    for stem, s in IPHONE14_GRAVELS.items():
+        N.put("PureBPTwo" + stem, B.loc[s, "2"], src, "{:.0f}")
+    N.put("ClusterPTwentyMin", L.loc[list(GRAVEL_CLUSTER), "20"].min(), "training labels", "{:.0f}")
+    N.put("ClusterPTwentyMax", L.loc[list(GRAVEL_CLUSTER), "20"].max(), "training labels", "{:.0f}")
+
+
 def resolution_sim(N):
     """Synthetic resolution simulation, 13.9 px/mm (the test scale): adaptive minus fixed d_c (PROJECT.md 5.1)."""
     base = "20261127_160450_resolution_sim/rho13.9_"
@@ -381,7 +457,7 @@ def main():
     p.add_argument("--out", default=str(ROOT / "docs" / "final_report" / "numbers.tex"))
     a = p.parse_args()
     N = Numbers()
-    for part in (kaggle_rows, sam_loso, ceiling, coarse_share, promised, resolution_sim, test_weights, overlays, lab_facts):
+    for part in (kaggle_rows, sam_loso, ceiling, coarse_share, promised, haruki_pathb, resolution_sim, test_weights, overlays, lab_facts):
         part(N)
     results_table(N, Path(a.out).with_name("results_table.tex"))
     names = [n for n, _, _ in N.out]
