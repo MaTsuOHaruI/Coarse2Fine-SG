@@ -6,7 +6,8 @@ Output:  per_soil.csv with, per test soil, the log-weighted EMD (left form, Eq. 
          Prints the table and the mean EMD.
 
 Usage: python compare_submissions.py A.csv B.csv OUT_DIR
-Used for the progress report: A = Nov 28 pure_b upload (46.62 public / 75.60 private),
+Used for the progress report: A = Nov 28 Path B upload (46.62 public / 75.60 private; config not recorded,
+see results.csv kaggle_20261128/pure_b_upload),
 B = runs/20261130_003051_submission_pure_b (45.32 / 60.95).
 """
 import csv
