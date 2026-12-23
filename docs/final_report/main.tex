@@ -5,7 +5,6 @@
 %   uv run python scripts/report_numbers.py
 % from results/results.csv and the run folders it names. Exceptions: method constants (sieve sizes,
 % tau, kappa, tile size, thresholds). Haruki's Path B text (haruki_pathb.tex) is merged in below with macros.
-% \todo{...} marks text still owed by a teammate (owner named inside).
 
 \documentclass[10pt,twocolumn,letterpaper]{article}
 
@@ -32,7 +31,6 @@
 \def\confYear{2027}
 
 \newcommand{\tier}[1]{\textsc{#1}}   % evidence tier: measured / bounded / hypothesis
-\renewcommand{\todo}[1]{{\color{red}[TODO: #1]}}
 \input{numbers}
 
 \title{See the Coarse, Learn the Fine: Soil Grain Size Distributions from Smartphone Photos}
@@ -49,7 +47,7 @@ B123040055 & B123040060 & B133040056\\[2pt]
 
 %-------------------------------------------------------------------------
 \begin{abstract}
-We predict the grain size distribution of a soil, as eleven cumulative sieve percentages, from smartphone photos of the soil in a tray (Kaggle challenge~\cite{kaggle2026soil}). Our method measures the grains the camera resolves with a frozen Segment Anything Model (Path~A), learns the whole curve from texture and colour with a low-rank composition head (Path~B), and blends the two above a resolution-dependent crossover sieve, weighted by how much coarse evidence was measured (Path~C). Path~B carries the result: in leave-one-soil-out cross-validation (LOSO) it cuts the log-weighted EMD from \nMeanCV (mean training curve) to \nPureBCV, and it is our best private score, \nPureBPriv. The stitch adds only \nStitchGain. A ceiling analysis shows why: most of the error lies below 6.3\,mm and depends on the coarse share $P(6.3)$, which the stitch never changes. A perfect coarse \emph{shape} would gain \nOracleShapeGain; the true coarse share would bring LOSO to \nOracleF. Our second finding is negative: CV did not rank models for the test set. Of our uploads, the one with the best CV (\nEnsCV) scored \nEnsPub public, and every learned upload lost \nPrivLossMin to \nPrivLossMax EMD between CV and the private split. A leave-cluster-out CV exposes the cause for one model. \todo{Erhans: one sentence with the nested LOSO + bootstrap interval of the main pipeline.}
+We predict the grain size distribution of a soil, as eleven cumulative sieve percentages, from smartphone photos of the soil in a tray (Kaggle challenge~\cite{kaggle2026soil}). Our method measures the grains the camera resolves with a frozen Segment Anything Model (Path~A), learns the whole curve from texture and colour with a low-rank composition head (Path~B), and blends the two above a resolution-dependent crossover sieve, weighted by how much coarse evidence was measured (Path~C). Path~B carries the result: in leave-one-soil-out cross-validation (LOSO) it cuts the log-weighted EMD from \nMeanCV (mean training curve) to \nPureBCV, and it is our best private score, \nPureBPriv. The stitch adds only \nStitchGain, and nothing measurable under nested CV. A ceiling analysis shows why: most of the error lies below 6.3\,mm and depends on the coarse share $P(6.3)$, which the stitch never changes. A perfect coarse \emph{shape} would gain \nOracleShapeGain; the true coarse share would bring LOSO to \nOracleF. Our second finding is negative: CV did not rank models for the test set. Of our uploads, the one with the best CV (\nEnsCV) scored \nEnsPub public, and every learned upload lost \nPrivLossMin to \nPrivLossMax EMD between CV and the private split. A leave-cluster-out CV exposes the cause for one model. On \nFrdrSoils real FRDR soils at test resolution, lowering the crossover from 6.3 to 2\,mm changes the EMD by \nFrdrPathBDiff (95\,\% interval \nFrdrPathBLo to \nFrdrPathBHi), which is inconclusive. With hyperparameters picked by nested LOSO, the hybrid scores \nNstHyb, a change of \nNstHybMeanDiff against the mean curve (95\,\% paired-bootstrap interval \nNstHybMeanLo to \nNstHybMeanHi).
 \end{abstract}
 
 %-------------------------------------------------------------------------
@@ -65,7 +63,9 @@ the area between the true and predicted curves on a log axis. We confirmed on th
 
 Three properties make the task hard. \textbf{(1) Resolution floor.} The training photos are about 4.6\,px/mm, so a 2\,mm grain spans 9\,px and every sieve at or below 0.63\,mm is under 3\,px. Six of the ten equally weighted EMD terms start at sizes no camera in the data resolves, and a seventh (2\,mm) is resolved only at test resolution. \textbf{(2) Domain shift.} The 24 training soils (127 photos) were shot with Motorola and Samsung phones. The 10 test soils (35 photos) were shot with iPhone~14 and 16 at about 14\,px/mm. \textbf{(3) Tiny data.} Deep regression on 24 soils overfits. The organisers' constant curve scores \nConstTrain on the training labels, and the mean training curve \nMeanCV in LOSO.
 
-Our idea is to split the curve by what the camera can see. Coarse grains are \emph{measured} with a frozen SAM~\cite{kirillov2023sam}, and the rest is \emph{learned}. The split point, the crossover sieve $d_c$, moves with resolution. Our contributions are:
+Our idea is to split the curve by what the camera can see. Coarse grains are \emph{measured} with a frozen SAM~\cite{kirillov2023sam}, and the rest is \emph{learned}. The split point, the crossover sieve $d_c$, moves with resolution.
+
+\noindent\textbf{Novelty.} Prior work either regresses the whole curve from the image or measures segmented grains and leaves the fines unmodelled or extrapolated (\cref{sec:related}). To our knowledge, we are the first to join the two for soil: a foundation model measures the grains the camera resolves, a learned head predicts the rest, and a crossover set by the image resolution, with a weight set by the amount of coarse evidence, decides how they are combined. Our contributions are:
 \begin{itemize}\setlength\itemsep{0pt}
 \item A three-path pipeline (\cref{sec:method}) whose output is a valid curve by construction: a measured coarse curve, a low-rank composition head, and an evidence-weighted stitch.
 \item A ceiling analysis that locates the error (\cref{sec:ceiling}). The stitch can reach only a sixth of it. The lever is the coarse share $P(6.3)$, which SAM coverage predicts with Spearman \nSpearmanCov.
@@ -86,17 +86,14 @@ Our idea is to split the curve by what the camera can see. Coarse grains are \em
 \section{Method}
 \label{sec:method}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
-\fbox{\parbox{0.92\linewidth}{\centering\small photos $\rightarrow$ crop, $\rho$, $d_c(\rho)$, tiles\\[2pt]
-Path~A: SAM masks, grains $b_g \ge d_c$ $\rightarrow$ $G_\text{coarse}(x)$, $n_\text{eff}$\\
-Path~B: texture, colour, coarse stats $\rightarrow$ PCA head $\rightarrow$ $P^B(x)$\\
-Path~C: blend above $d_c$ with weight $w$ $\rightarrow$ $\hat P(x)$}}
-\caption{Pipeline. Path~A measures grains at or above the crossover $d_c$. Path~B learns the whole curve, using statistics from Path~A as extra inputs. Path~C blends the two coarse shapes above $d_c$. \todo{Jason: replace the box with the proposal's Fig.~1 drawing.}}
+\includegraphics[width=\textwidth]{fig_pipeline.pdf}
+\caption{Pipeline. Path~A measures the grains at or above the crossover $d_c$. Path~B learns the whole curve, using statistics from Path~A as extra inputs. Path~C keeps Path~B's curve below $d_c$ and blends the two coarse shapes above it (shaded). The example is H372, a soil where Path~A is close to the lab; its curve is the SAM hybrid's LOSO prediction.}
 \label{fig:pipeline}
-\end{figure}
+\end{figure*}
 
-\noindent\textbf{Scale and crossover.} For each photo we compute its true scale $\rho$ in px/mm: the phone's full-resolution scale times the released width over the full width. Photos with a long side above 4096\,px are downscaled first, and $\rho$ is rescaled with them. A 90\,\% centre crop stands in for tray detection. The crossover is the smallest sieve that SAM resolves at that scale:
+\noindent\textbf{Scale and crossover.} \Cref{fig:pipeline} shows the pipeline. For each photo we compute its true scale $\rho$ in px/mm: the phone's full-resolution scale times the released width over the full width. Photos with a long side above 4096\,px are downscaled first, and $\rho$ is rescaled with them. A 90\,\% centre crop stands in for tray detection. The crossover is the smallest sieve that SAM resolves at that scale:
 \begin{equation}
 d_c(\rho)=\min\{x_i:\ \rho\,x_i\ge\tau\},\qquad \tau=25\,\text{px}.
 \label{eq:dc}
@@ -134,11 +131,21 @@ with $\kappa=3$. With no grains above $d_c$, $w=0$ and the curve is pure Path~B;
 \section{Experiments and Results}
 \label{sec:results}
 
+\noindent\textbf{External code and data.} We train and evaluate on the Kaggle data~\cite{kaggle2026soil} and test the crossover on FRDR Photogranulometry~\cite{frdr2025}. We use the public Segment Anything code and ViT-B weights~\cite{kirillov2023sam} and, in one ablation, the DINOv2 code and ViT-S/14 weights~\cite{oquab2024dinov2}, all frozen. The rest of the pipeline is our own code on standard Python libraries, listed with links under \emph{Code and Data}.
+
 \noindent\textbf{Protocol.} All CV numbers are LOSO over the 24 training soils: each soil is predicted by a model fitted on the other 23, and everything fitted to data (PCA basis, scaler, ridge, coverage fits) is fitted inside the fold. Photos of one soil never straddle a split. Since the training photos all give $d_c=6.3$\,mm, CV evaluates the stitch at 6.3\,mm only (\cref{sec:dc}). Gravelly soils are those with more than 5\,\% of their mass at 6.3\,mm and up (\nNGravelly soils; \nNFine fine soils), a split rule fixed before the ceiling analysis.
 
 \input{results_table}
 
-\noindent\textbf{Main results.} \Cref{tab:main} lists the models we submitted. Path~B cuts the LOSO error from \nMeanCV to \nPureBCV (classical segmenter for the coarse statistics; \nSamPureB with SAM). The SAM hybrid reaches \nHybridCV, and a hard stitch ($w=1$) \nSamHard. With $\kappa=3$, $w$ is at least \nTrainGravWMin on every gravelly soil, so adaptive and hard differ little. The score barely moves with $\kappa$: \nKappaOne, \nKappaThree, \nKappaTen, \nKappaThirty and \nKappaHundred for $\kappa\in\{1,3,10,30,100\}$. We kept $\kappa=3$ to avoid tuning on the evaluation folds. The same ridge head on the 10 texture values alone scores \nTexOnly, \nTexOnlyDiff against SAM pure\_b (95\,\% paired-bootstrap interval \nTexOnlyLo to \nTexOnlyHi): at 24 soils the thumbnail, colour and coarse statistics make no detectable difference beyond texture, though the interval is wide (the head was tuned for all features, not re-tuned for texture). A GRAI-style regression~\cite{soranzo2025grai1} of the two Weibull parameters from all 67 features scores \nWeibull (\nWeibullDiff against SAM pure\_b, \nWeibullLo to \nWeibullHi). The Weibull family itself is not the limit: each true curve's own least-squares Weibull fit scores \nWeibullFloor, while projecting it onto the $r=3$ clr-PCA basis of the other soils scores \nPcaFloor (a projection in clr space, not an EMD-optimal fit, so the two floors are not strictly comparable). The gap lies in predicting the parameters from 24 soils. \todo{Erhans: nested LOSO + paired bootstrap intervals for the main pipeline; SAM-only baseline row; per-sieve error and the gravel/fine split.}
+\noindent\textbf{Main results.} \Cref{tab:main} lists the models we submitted. Path~B cuts the LOSO error from \nMeanCV to \nPureBCV (classical segmenter for the coarse statistics; \nSamPureB with SAM). The SAM hybrid reaches \nHybridCV, and a hard stitch ($w=1$) \nSamHard. With $\kappa=3$, $w$ is at least \nTrainGravWMin on every gravelly soil, so adaptive and hard differ little. The score barely moves with $\kappa$: \nKappaOne, \nKappaThree, \nKappaTen, \nKappaThirty and \nKappaHundred for $\kappa\in\{1,3,10,30,100\}$. We kept $\kappa=3$ to avoid tuning on the evaluation folds. The same ridge head on the 10 texture values alone scores \nTexOnly, \nTexOnlyDiff against SAM pure\_b (95\,\% paired-bootstrap interval \nTexOnlyLo to \nTexOnlyHi): at 24 soils the thumbnail, colour and coarse statistics make no detectable difference beyond texture, though the interval is wide (the head was tuned for all features, not re-tuned for texture). A GRAI-style regression~\cite{soranzo2025grai1} of the two Weibull parameters from all 67 features scores \nWeibull (\nWeibullDiff against SAM pure\_b, \nWeibullLo to \nWeibullHi). The Weibull family itself is not the limit: each true curve's own least-squares Weibull fit scores \nWeibullFloor, while projecting it onto the $r=3$ clr-PCA basis of the other soils scores \nPcaFloor (a projection in clr space, not an EMD-optimal fit, so the two floors are not strictly comparable). The gap lies in predicting the parameters from 24 soils.
+
+\noindent\textbf{Nested LOSO.} The fixed settings ($r=3$, $\alpha=10$, $\kappa=3$) were not tuned inside the folds. As a check, an inner LOSO over the other 23 soils picks $r\in\{2,3\}$ and $\alpha\in\{1,3,10,30,100\}$, and for the hybrid also $\kappa\in\{1,3,10,30,100\}$; the grid was fixed before the run. Nested pure\_b (SAM) scores \nNstPureB and the nested hybrid \nNstHyb, so the fixed-setting scores were not optimistic. The inner loop picks $\alpha=30$ in \nNstAlphaThirty of 24 folds, but the change against the fixed settings is within noise (\nNstTuneDiff for pure\_b, 95\,\% paired-bootstrap interval \nNstTuneLo to \nNstTuneHi). The stitch brings no detectable gain: hybrid minus pure\_b is \nNstStitchDiff (\nNstStitchLo to \nNstStitchHi) nested and \nNstFixStitchDiff (\nNstFixStitchLo to \nNstFixStitchHi) with fixed settings.
+
+\noindent\textbf{DINOv2 instead of the thumbnail.} We replaced the 48 thumbnail values by the first 8 principal components of a frozen DINOv2 ViT-S/14 embedding~\cite{oquab2024dinov2}, averaged over 224\,px tiles, and changed nothing else. SAM pure\_b then scores \nDinoPureB, \nDinoPureBDiff against the thumbnail (95\,\% paired-bootstrap interval \nDinoPureBLo to \nDinoPureBHi), and is worse on \nDinoWorse of the 24 soils. The hybrid changes by \nDinoHybDiff (\nDinoHybLo to \nDinoHybHi), and under nested LOSO the changes are \nDinoNstPureBDiff (\nDinoNstPureBLo to \nDinoNstPureBHi) for pure\_b and \nDinoNstHybDiff (\nDinoNstHybLo to \nDinoNstHybHi) for the hybrid. We find no measurable gain, but the intervals are too wide to exclude a difference of a few points either way. We had planned to fit this PCA on FRDR photos; here it is fitted on the training soils of each fold.
+
+\noindent\textbf{SAM only.} SAM's coarse shape above 6.3\,mm on top of the mean training curve scores \nNstSamOnly, \nNstSamOnlyMeanDiff against the mean curve (\nNstSamOnlyMeanLo to \nNstSamOnlyMeanHi). Measuring the coarse grains without a learned head barely improves on the mean curve.
+
+\noindent\textbf{Error per sieve.} The hybrid's mean absolute error peaks at different sieves for the two soil groups (\cref{fig:curves}d): \nMaeGravellyMax percentage points at \nMaeGravellySieve\,mm on the gravelly soils and \nMaeFineMax at \nMaeFineSieve\,mm on the fine ones. At 6.3\,mm, the coarse share, it is \nMaeGravellySix on the gravelly soils and \nMaeFineSix on the fine ones.
 
 \noindent\textbf{Coarse statistics (Path~B input).} \tier{Measured:} removing the three coarse statistics from Path~B changes LOSO by \nNoCoarseLosoPureBDiff (95\,\% interval \nNoCoarseLosoPureBLo to \nNoCoarseLosoPureBHi) for pure\_b and \nNoCoarseLosoHybDiff (\nNoCoarseLosoHybLo to \nNoCoarseLosoHybHi) for the SAM hybrid, and leave-cluster-out (\cref{sec:failure}) by \nNoCoarseLcoPureBDiff (\nNoCoarseLcoPureBLo to \nNoCoarseLcoPureBHi) and \nNoCoarseLcoHybDiff (\nNoCoarseLcoHybLo to \nNoCoarseLcoHybHi). The coarse statistics bring no measurable gain. On the held-out gravel group the model without them is better (\nNoCoarseLcoGrav vs.\ \nPureBLcoGrav), but every interval covers 0.
 
@@ -185,9 +192,34 @@ Oracle: true $P(6.3)$ and coarse shape & & & \nOracleFShape\\
 \subsection{Adaptive crossover: what was and was not tested}
 \label{sec:dc}
 
-The title idea, a crossover that drops to 2\,mm at test resolution, is backed only by synthetic evidence. Kaggle training photos give $d_c=6.3$\,mm, so the training labels cannot test $d_c=2$\,mm. On synthetic trays at the test scale (13.9\,px/mm; separate ellipses with exact labels, classical segmenter), lowering $d_c$ from 6.3 to 2\,mm changes the LOSO EMD by \nSimPathB on Path~B, \nSimMean on the mean-curve base and \nSimOracle when the fines are known exactly. These are upper bounds: real grains touch, are partly buried, and include clods. The planned FRDR simulation~\cite{frdr2025,plante2025dataset}, with real photos and sieved labels, was not run.
+The title idea is a crossover that drops to 2\,mm at test resolution. Kaggle training photos give $d_c=6.3$\,mm, so the training labels cannot test it. We tested it on synthetic trays and on real photos of other soils.
 
-\textbf{Decision.} We report adaptive $d_c$ as untested on real labels. However, our hybrid upload used it. The submission pipeline applied \cref{eq:dc} to the test photos, which gives $d_c=\nTestDc$\,mm on all 10 test soils, with $w$ from \nTestWMin to \nTestWMax. The hybrid's public and private scores (\cref{tab:main}) therefore come from an unvalidated setting, not from the configuration we validated. The iPhone~16 photos also run at 14.0\,px/mm after downscaling, not at their native 19.5\,px/mm.
+\noindent\textbf{Synthetic trays.} On synthetic trays at the test scale (13.9\,px/mm; separate ellipses with exact labels, classical segmenter), lowering $d_c$ from 6.3 to 2\,mm changes the LOSO EMD by \nSimPathB on Path~B, \nSimMean on the mean-curve base and \nSimOracle when the fines are known exactly. These are upper bounds: real grains touch, are partly buried, and include clods.
+
+\noindent\textbf{Real photos (FRDR).} FRDR Photogranulometry~\cite{frdr2025,plante2025dataset} has lab-rig photos of sieved soils at about 25\,px/mm. We took \nFrdrSoils soils, chosen by script from their labels to spread the mass above 2\,mm, with four dry photos each, and shrank the photos to 13.9\,px/mm. SAM and all settings are those of \cref{sec:method}, and Path~B is refitted by leave-one-soil-out on these soils. The labels stop at 0.08\,mm, so the EMD covers the sieves from 0.2\,mm up and cannot be compared with the Kaggle scores. We fixed the rule before segmenting any of these photos: 2\,mm is supported if the whole 95\,\% paired-bootstrap interval of the difference is below zero, harmful if it is all above zero, and inconclusive otherwise.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Stitch base & 2\,mm & 6.3\,mm & Diff. & 95\,\% interval\\
+\midrule
+Path~B (primary) & \nFrdrPathBTwo & \nFrdrPathBSix & \nFrdrPathBDiff & \nFrdrPathBLo to \nFrdrPathBHi\\
+Mean curve & \nFrdrMeanTwo & \nFrdrMeanSix & \nFrdrMeanDiff & \nFrdrMeanLo to \nFrdrMeanHi\\
+Oracle: true curve to 2\,mm & \nFrdrOracleTwo & \nFrdrOracleSix & \nFrdrOracleDiff & \nFrdrOracleLo to \nFrdrOracleHi\\
+Path~B, hard stitch & \nFrdrHardTwo & \nFrdrHardSix & \nFrdrHardDiff & \nFrdrHardLo to \nFrdrHardHi\\
+\bottomrule
+\end{tabular}
+\caption{Stitching at 2\,mm against 6.3\,mm on \nFrdrSoils FRDR soils at 13.9\,px/mm, the test scale. EMD over the sieves from 0.2\,mm up, lower is better; a negative difference favours 2\,mm. Without a stitch, Path~B scores \nFrdrPureB and the mean curve \nFrdrMeanCurve.}
+\label{tab:frdr}
+\end{table}
+
+On Path~B, stitching at 2\,mm instead of 6.3\,mm changes the EMD by \nFrdrPathBDiff (\nFrdrPathBLo to \nFrdrPathBHi; better on \nFrdrBetter soils, worse on \nFrdrWorse; \cref{tab:frdr}). By our rule, the test is inconclusive. The mean leans towards 2\,mm, but a few soils carry it: the median change is \nFrdrMedian, while the three largest gains are \nFrdrThirdGain{} to \nFrdrTopGain. Against Path~B alone, the stitch changes the EMD by \nFrdrStitchTwoDiff (\nFrdrStitchTwoLo to \nFrdrStitchTwoHi) at 2\,mm and \nFrdrStitchSixDiff (\nFrdrStitchSixLo to \nFrdrStitchSixHi) at 6.3\,mm. At the training scale of 4.6\,px/mm, where only 6.3\,mm is reachable, it changes it by \nFrdrLowStitchDiff (\nFrdrLowStitchLo to \nFrdrLowStitchHi). The two control bases lean the same way by a similar amount. Only the mean-curve base, the weakest one, has an interval that excludes zero; with the true curve up to 2\,mm, the interval includes it. The photos come from a fixed lab rig, not a phone, so this tests the crossover and not the phone shift.
+
+\noindent\textbf{Scale alone did not help.} In a comparison we had not planned, Path~B alone scores \nFrdrPureB at 13.9\,px/mm against \nFrdrLowPureB at 4.6\,px/mm (\nFrdrScaleDiff, \nFrdrScaleLo to \nFrdrScaleHi). The 2\,mm stitch at the finer scale (\nFrdrPathBTwo) therefore has no better mean than Path~B alone at the training scale.
+
+\noindent\textbf{Consequence for our upload.} Our hybrid upload already used the 2\,mm crossover, before this test existed. The submission pipeline applied \cref{eq:dc} to the test photos, which gives $d_c=\nTestDc$\,mm on all 10 test soils, with $w$ from \nTestWMin to \nTestWMax. The hybrid's public and private scores (\cref{tab:main}) therefore come from a setting that neither CV nor the FRDR test confirms. The iPhone~16 photos also run at 14.0\,px/mm after downscaling, not at their native 19.5\,px/mm.
 
 \subsection{Qualitative results: what SAM sees}
 \label{sec:overlays}
@@ -199,7 +231,16 @@ The title idea, a crossover that drops to 2\,mm at test resolution, is backed on
 \label{fig:overlays}
 \end{figure*}
 
-\Cref{fig:overlays} shows SAM's masks on two soils where Path~A's coarse curve matches the lab and on two failures. We inspected all photos of the four failure soils of the coarse-curve check (H037, H038, H637, G190) to tell buried gravel (a limit of any surface image) from missed grains (fixable). \textbf{H037 and H038:} SAM outlines the visible pebbles, but the largest kept grain over all photos is \nHThirtySevenSoilMax and \nHThirtyEightSoilMax\,mm, and no stone of 20\,mm or more is visible, while the lab puts \nHThirtySevenLabTwenty\,\% and \nHThirtyEightLabTwenty\,\% of their mass above 20\,mm. The gravel is not on the surface. \textbf{H637:} SAM segments the surface gravel densely, up to \nHSixThreeSevenMax\,mm. The filters do not remove the large grains: the edge rule drops \nHSixThreeSevenCutBig grains of 6.3\,mm and up on the photo shown, mid-sized ones (the largest \nHSixThreeSevenCutMax\,mm, a lower bound for a cut grain). Again the lab's \nHSixThreeSevenLabTwenty\,\% above 20\,mm is not on the surface. \textbf{G190:} a sand with a few pebbles, all captured. The lab's small share above 20\,mm is not on the photographed surface, and with \nGOneNinetyGravel\,\% gravel the effect on EMD is small. All four failures are limits of a surface photo, not segmentation misses: on these soils SAM is not the bottleneck. \todo{Erhans (else Jason, Dec 21): predicted vs.\ true curves for the best, median and worst soils.}
+\Cref{fig:overlays} shows SAM's masks on two soils where Path~A's coarse curve matches the lab and on two failures. We inspected all photos of the four failure soils of the coarse-curve check (H037, H038, H637, G190) to tell buried gravel (a limit of any surface image) from missed grains (fixable). \textbf{H037 and H038:} SAM outlines the visible pebbles, but the largest kept grain over all photos is \nHThirtySevenSoilMax and \nHThirtyEightSoilMax\,mm, and no stone of 20\,mm or more is visible, while the lab puts \nHThirtySevenLabTwenty\,\% and \nHThirtyEightLabTwenty\,\% of their mass above 20\,mm. The gravel is not on the surface. \textbf{H637:} SAM segments the surface gravel densely, up to \nHSixThreeSevenMax\,mm. The filters do not remove the large grains: the edge rule drops \nHSixThreeSevenCutBig grains of 6.3\,mm and up on the photo shown, mid-sized ones (the largest \nHSixThreeSevenCutMax\,mm, a lower bound for a cut grain). Again the lab's \nHSixThreeSevenLabTwenty\,\% above 20\,mm is not on the surface. \textbf{G190:} a sand with a few pebbles, all captured. The lab's small share above 20\,mm is not on the photographed surface, and with \nGOneNinetyGravel\,\% gravel the effect on EMD is small. All four failures are limits of a surface photo, not segmentation misses: on these soils SAM is not the bottleneck.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_curves.pdf}
+\caption{(a)--(c)~Lab and predicted curves of the SAM hybrid (fixed settings, LOSO) for its best, median and worst soil by EMD: \nExBest (\nExBestEmd), \nExMedian (\nExMedianEmd; the lower of the two middle soils) and \nExWorst (\nExWorstEmd). (d)~Its mean absolute error per sieve on the \nNGravelly gravelly and \nNFine fine soils.}
+\label{fig:curves}
+\end{figure*}
+
+\noindent\textbf{Best, median and worst soil.} \Cref{fig:curves} shows the hybrid's curves. The worst soil, \nExWorst, is one of the soils above whose gravel is not on the surface: the model predicts a much finer soil than the lab measured.
 
 %-------------------------------------------------------------------------
 \section{Failure Analysis: CV vs.\ the Test Set}
@@ -211,9 +252,9 @@ Each claim is marked \tier{measured}, \tier{bounded} (follows from the scores bu
 
 \noindent\textbf{ens\_phone: the best CV model copied its neighbours.} \tier{Measured:} ens\_phone was the best model in single\_phone CV (\nEnsCV; \nEnsNested when the head is chosen by nested CV) but scored \nEnsPub public and \nEnsPriv private, against \nPureBPub and \nPureBPriv for pure\_b. \tier{Bounded:} EMD is a metric, so the mean distance between two submission files over the public soils is at least the gap between their public scores (\nEnsPubGap for pure\_b and ens\_phone). The two files differ by \nEnsDistGravMin to \nEnsDistGravMax on the three iPhone~14 gravels (Audorfring, Muenster, Lidl WHV) and by \nEnsDistSandMin to \nEnsDistSandMax on the \nNSandTest sands, so the public split must lean on the gravels. \tier{Measured:} on those three soils ens\_phone predicts nearly one curve, \nEnsGravPTwoMin to \nEnsGravPTwoMax\,\% passing 2\,mm and about \nEnsGravPTwenty\,\% passing 20\,mm for all three, about the median of the training gravel cluster (H366 to H372: \nClusterPTwentyMin to \nClusterPTwentyMax\,\% at 20\,mm). pure\_b separates them (2\,mm: \nPureBPTwoAud, \nPureBPTwoMue and \nPureBPTwoLidl\,\%) in the direction the photos suggest: Muenster is a cobble soil, Audorfring and Lidl sandier gravels. The $k$NN half returns the median of five training curves, and every training gravel has \nGravelCopies near-copies in the training set, so it can only return the cluster's typical curve.
 
-\noindent\textbf{Leave-cluster-out would have caught it.} \tier{Measured:} LOSO always leaves those near-copies in training. We grouped the training soils by the share passing 2\,mm (gravel $<40$\,\%, mixed 40 to 90\,\%, fine $\ge 90$\,\%; rule fixed before the runs, and unlike the gravelly/fine split of \cref{sec:results}, which uses 6.3\,mm) and predicted each soil with a model trained without its whole group. ens\_phone falls from \nLosoEns (LOSO) to \nLcoEns, the worst of all models; its $k$NN half falls to \nLcoEnsKnn (\nLcoEnsKnnGrav on the gravel group), while its EMD half holds at \nLcoEnsEmd. SAM pure\_b goes from \nLosoPureB to \nLcoPureB, the SAM hybrid from \nLosoHyb to \nLcoHyb and the mean curve from \nLosoMean to \nLcoMean. \todo{Haruki: your resampling-robustness sentence (ens\_phone vs.\ a ridge head under other interpolation and JPEG re-encoding) has no results row or run folder; add one and it goes back in as macros.}
+\noindent\textbf{Leave-cluster-out would have caught it.} \tier{Measured:} LOSO always leaves those near-copies in training. We grouped the training soils by the share passing 2\,mm (gravel $<40$\,\%, mixed 40 to 90\,\%, fine $\ge 90$\,\%; rule fixed before the runs, and unlike the gravelly/fine split of \cref{sec:results}, which uses 6.3\,mm) and predicted each soil with a model trained without its whole group. ens\_phone falls from \nLosoEns (LOSO) to \nLcoEns, the worst of all models; its $k$NN half falls to \nLcoEnsKnn (\nLcoEnsKnnGrav on the gravel group), while its EMD half holds at \nLcoEnsEmd. SAM pure\_b goes from \nLosoPureB to \nLcoPureB, the SAM hybrid from \nLosoHyb to \nLcoHyb and the mean curve from \nLosoMean to \nLcoMean.
 
-\noindent\textbf{Three coarse statistics moved the private score by \nNovupPrivGap.} \tier{Measured:} our Nov~28 upload, whose command was not recorded, scored \nNovupPub public and \nNovupPriv private, against \nPureBPub and \nPureBPriv for pure\_b from the main branch. Refitting pure\_b on all training soils from our cached SAM extraction reproduces the uploaded file exactly (mean EMD \nNovupDistSam over the 10 test soils). The same model without the three coarse statistics is \nNovupDistNoCoarse away, and the main-branch file, whose coarse statistics come from a classical segmenter, is \nNovupDistClassical away. The two files differ only in how 3 of the 67 features were measured, and in CV the two models are almost equal (\nSamPureB vs.\ \nPureBCV). On the iPhone photos, the coarse statistics move the whole predicted curve, because the ridge maps them into the PCA scores that set every sieve. Phone or segmenter shift in a few features can therefore cost more on the test set than CV can show.
+\noindent\textbf{Three coarse statistics moved the private score by \nNovupPrivGap.} \tier{Measured:} an earlier upload, whose command was not recorded, scored \nNovupPub public and \nNovupPriv private, against \nPureBPub and \nPureBPriv for pure\_b from the main branch. Refitting pure\_b on all training soils from our cached SAM extraction reproduces the uploaded file exactly (mean EMD \nNovupDistSam over the 10 test soils). The same model without the three coarse statistics is \nNovupDistNoCoarse away, and the main-branch file, whose coarse statistics come from a classical segmenter, is \nNovupDistClassical away. The two files differ only in how 3 of the 67 features were measured, and in CV the two models are almost equal (\nSamPureB vs.\ \nPureBCV). On the iPhone photos, the coarse statistics move the whole predicted curve, because the ridge maps them into the PCA scores that set every sieve. Phone or segmenter shift in a few features can therefore cost more on the test set than CV can show.
 
 \noindent\textbf{Lesson.} A model whose prediction is a copy of training curves must be checked on soils unlike its training soils, and a CV that matches neither the test phones nor the test soil types cannot rank models. The checks that would have caught our failures are a leave-cluster-out CV, a held-out-phone CV, and a record of the exact command and commit of every submission.
 
@@ -221,9 +262,9 @@ Each claim is marked \tier{measured}, \tier{bounded} (follows from the scores bu
 \section{Discussion and Conclusions}
 \label{sec:conclusion}
 
-Measuring the coarse grains with SAM works where the gravel lies on the surface. There the coarse curve is close to the lab, but the stitch we proposed can only reshape the coarse tail, and the error lives in the coarse share. The learned head carries the score, and it is limited by a training set of 24 soils from two phones. Three directions follow from the analysis. First, estimate $P(6.3)$ from Path~A with an estimator that cannot add gravel to sand: a zero-coverage intercept pinned at 100\,\% passing, or a fit gated by $n_\text{eff}$. Second, correct the edge-cut bias and filter clods (H405 keeps clods as grains). Third, test $d_c=2$\,mm on real photos with sieved labels (FRDR) before using it. On the evaluation side, a CV must contain the test-time shifts, phone and soil type, before it can choose a model.
+Measuring the coarse grains with SAM works where the gravel lies on the surface. There the coarse curve is close to the lab, but the stitch we proposed can only reshape the coarse tail, and the error lives in the coarse share. The learned head carries the score, and it is limited by a training set of 24 soils from two phones. Three directions follow from the analysis. First, estimate $P(6.3)$ from Path~A with an estimator that cannot add gravel to sand: a zero-coverage intercept pinned at 100\,\% passing, or a fit gated by $n_\text{eff}$. Second, correct the edge-cut bias and filter clods (H405 keeps clods as grains). Third, test the 2\,mm crossover on more soils, with phone photos and sieved labels, since the FRDR test did not settle it. On the evaluation side, a CV must contain the test-time shifts, phone and soil type, before it can choose a model.
 
-\noindent\textbf{Limitations.} 24 training soils make differences of a few EMD points noise (see the intervals above). The adaptive crossover is untested on real labels. DINOv2 features~\cite{oquab2024dinov2}, the MLP head, and external pretraining (SandSnap~\cite{mcfall2022sandsnap}, GRAI1) were cut from scope.
+\noindent\textbf{Limitations.} 24 training soils make differences of a few EMD points noise (see the intervals above). The 2\,mm crossover was tested on lab-rig photos only, never on phone photos with labels. The MLP head and external pretraining (SandSnap~\cite{mcfall2022sandsnap}, GRAI1) were cut from scope.
 
 %-------------------------------------------------------------------------
 \section{Statement of Individual Contribution}
@@ -231,19 +272,32 @@ Measuring the coarse grains with SAM works where the gravel lies on the surface.
 
 \noindent\textbf{Jason Supala (Lane A: SAM and stitch; evaluation code).}
 \begin{itemize}\setlength\itemsep{0pt}
-\item Evaluation code merged into the team package (Nov~13): configuration, paths and seeds, metric forms, baselines, submission validity checks, the LOSO and submission scripts, unit and data tests; fixes to the coarse-curve pooling above $d_c$ and the DINOv2 import.
-\item Path~A on real photos (Nov~26--27): SAM on all 162 photos on Colab with a resumable mask cache, mask overlays, coarse-curve checks against the lab, the SAM LOSO and the $\kappa$ sweep.
-\item The synthetic resolution simulation with stitch-base controls (Nov~27) and the FRDR soil selection (Nov~28).
-\item The ceiling analysis and the coarse-share experiment B1/B2 with nested LOSO and paired bootstrap (Nov~30); the progress report (Dec~2).
-\item For this report: the overlay inspection of the failure soils, the ceiling script rewrite, the check of the Nov~28 upload, the generated-numbers pipeline, and the Introduction, Related Work, Path~A/C Method, Results and Discussion text.
+\item Evaluation code merged into the team package: configuration, paths and seeds, metric forms, baselines, submission validity checks, the LOSO and submission scripts, unit and data tests; fixes to the coarse-curve pooling above $d_c$ and the DINOv2 import.
+\item Path~A on real photos: SAM on all 162 photos on Colab with a resumable mask cache, mask overlays, coarse-curve checks against the lab, the SAM LOSO and the $\kappa$ sweep.
+\item The synthetic resolution simulation with stitch-base controls and the FRDR soil selection.
+\item The ceiling analysis and the coarse-share experiment B1/B2 with nested LOSO and paired bootstrap; the progress report.
+\item The DINOv2 ablation and the FRDR crossover test on real photos.
+\item For this report: the overlay inspection of the failure soils, the ceiling script rewrite, the check of an upload whose command was not recorded, the generated-numbers pipeline, and the Introduction, Related Work, Path~A/C Method, Results and Discussion text.
 \end{itemize}
-\noindent\textbf{Haruki Matsuo (Lane B: Path B).} \todo{Haruki: 3 to 5 lines from docs/contributions/haruki.md.}
+\noindent\textbf{Haruki Matsuo (Lane B: Path B).}
+\begin{itemize}\setlength\itemsep{0pt}
+\item The project proposal and the first version of the pipeline: metric, data loader, adaptive crossover, grain measurement, the PCA-composition ridge head, the stitch and the synthetic soils.
+\item Path~B experiments: feature-block ablation, ridge and PCA-rank sweeps, the train-to-test feature shift check, the single\_phone protocol, the ens\_phone model and the soil-region crop.
+\item Kaggle uploads of the Path~B models and the analysis of the ens\_phone failure, including the bound on the public split.
+\item Leave-cluster-out CV, the ablation of the coarse statistics, and the phone shift by feature block.
+\item The Path~B and ens\_phone text of this report, the presentation slides, and the review of team code.
+\end{itemize}
 
-\noindent\textbf{Erhans Arya Kencana (Lane D: evaluation, data).} \todo{Erhans: 3 to 5 lines.}
+\noindent\textbf{Erhans Arya Kencana (Lane D: evaluation, data).}
+\begin{itemize}\setlength\itemsep{0pt}
+\item Upload of the FRDR subset (40 soils, selected by script) to the team's shared drive, and the reproduction of the constant and mean-curve baselines on a second machine.
+\item Nested LOSO and paired-bootstrap intervals for pure\_b and the SAM hybrid.
+\item The SAM-only baseline, the per-sieve errors on gravelly and fine soils, and the choice of the best, median and worst soils.
+\end{itemize}
 
 %-------------------------------------------------------------------------
 \section*{Code and Data}
-Source code: \cite{coarse2finesg}. External code and data, all public: the Kaggle data~\cite{kaggle2026soil}; Segment Anything code and ViT-B weights~\cite{kirillov2023sam}; the GRAI1 release~\cite{soranzo2025data}; FRDR Photogranulometry~\cite{frdr2025}; SandSnap~\cite{mcfall2022sandsnap}; scikit-learn (\url{https://scikit-learn.org}), SciPy (\url{https://scipy.org}), OpenCV (\url{https://opencv.org}), NumPy and pandas (\url{https://numpy.org}, \url{https://pandas.pydata.org}).
+Source code: \cite{coarse2finesg}. External code and data, all public: the Kaggle data~\cite{kaggle2026soil}; Segment Anything code and ViT-B weights~\cite{kirillov2023sam}; DINOv2 code and ViT-S/14 weights~\cite{oquab2024dinov2}; FRDR Photogranulometry~\cite{frdr2025}; PyTorch (\url{https://pytorch.org}), scikit-learn (\url{https://scikit-learn.org}), SciPy (\url{https://scipy.org}), OpenCV (\url{https://opencv.org}), NumPy and pandas (\url{https://numpy.org}, \url{https://pandas.pydata.org}).
 
 {
     \small
