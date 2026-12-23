@@ -13,10 +13,12 @@ Idea ("See the Coarse, Learn the Fine"): measure the grains the camera can resol
 |---|---|
 | Metric, data loaders, photo scale, leave-one-soil-out harness | working, tested |
 | Constant and mean-curve baselines, submission writer with validity checks | working, tested |
-| Path A: SAM (tiled) or classical segmentation, grain measurement, coarse curve | working; SAM not yet run on the full data |
+| Path A: SAM (tiled) or classical segmentation, grain measurement, coarse curve | working; SAM run on all 162 photos |
 | Path B: texture, colour and embedding features, PCA-composition ridge head | working, tested |
 | Path C: evidence-weighted stitching | working, tested |
-| Tray detection, clod filter, nested cross-validation, DINOv2 runs | to do |
+| Nested cross-validation, paired bootstrap, SAM-only baseline | done (`scripts/erhans_final_eval.py`) |
+| DINOv2 ablation, 2 mm crossover test on FRDR photos | done, both inconclusive (`scripts/dino_ablation.py`, `scripts/frdr_resolution.py`) |
+| Tray detection, clod filter | not done (cut from scope) |
 
 Leave-one-soil-out on the 24 training soils (classical segmenter, colour thumbnail instead of DINOv2):
 
@@ -27,7 +29,15 @@ Leave-one-soil-out on the 24 training soils (classical segmenter, colour thumbna
 | Path B only (ridge) | 42.8 |
 | Path B + stitch, adaptive weight / hard | 43.7 / 43.7 |
 
-Hyper-parameters were not tuned in a nested loop yet, so these are optimistic by a few points.
+These use fixed hyper-parameters. With SAM masks (`scripts/erhans_final_eval.py`; nested = rank, ridge penalty and kappa picked by an inner leave-one-soil-out):
+
+| Method (SAM) | Fixed | Nested |
+|---|---|---|
+| Path B only | 42.97 | 40.77 |
+| Path B + stitch, adaptive weight | 42.59 | 40.78 |
+| SAM only (mean curve up to 6.3 mm) | 88.81 | -- |
+
+Nested minus fixed is within the bootstrap noise, and the stitch gives no detectable gain over Path B.
 
 ## Setup
 
@@ -75,6 +85,7 @@ uv run python scripts/eval_baselines.py                # the two reference score
 uv run python scripts/scale_table.py                   # photo, soil, phone, px/mm, crossover sieve
 uv run python scripts/make_cache.py                    # masks + features of every photo into cache/ (resumable)
 uv run python scripts/run_loso.py                      # LOSO-CV of mean curve, Path B, stitched, hard stitch
+uv run python scripts/erhans_final_eval.py             # nested LOSO, bootstrap, SAM-only (needs the SAM extraction cache)
 uv run python scripts/make_submission.py --model pure_b   # checked submission CSV (mean_curve | pure_b | adaptive | hard)
 ```
 

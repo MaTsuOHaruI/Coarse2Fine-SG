@@ -61,11 +61,4 @@ def loso(extracted, curves, cfg=Config()):
     return res
 
 
-def nested_leave_one_soil_out(*args, **kwargs):
-    """Outer LOSO with an inner LOSO for hyperparameters."""
-    raise NotImplementedError("TODO: nested leave-one-soil-out")
-
-
-def paired_bootstrap(*args, **kwargs):
-    """Paired bootstrap interval over soils for the EMD difference of two methods."""
-    raise NotImplementedError("TODO: paired bootstrap")
+# Nested LOSO and the paired bootstrap are in scripts/erhans_final_eval.py (evaluate, paired_bootstrap).

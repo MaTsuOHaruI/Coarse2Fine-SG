@@ -71,9 +71,7 @@ def weibull_regression(X_train, C_train, alpha=10.0):
     return predict
 
 
-# Curve from SAM grain measurements alone, no learned part.
-def sam_only(*args, **kwargs):
-    raise NotImplementedError("TODO: SAM-only baseline")
+# The SAM-only baseline (SAM shape above 6.3 mm, mean training curve below) is sam_only in scripts/erhans_final_eval.py.
 
 
 # ---- SAM coarse grains with a Rosin-Rammler or Swebrec tail into the fines (no learned part) ----
