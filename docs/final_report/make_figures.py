@@ -2,8 +2,9 @@
 
 Inputs (SAM mask overlays written by scripts/show_masks.py; green = kept grain, red = cut by the photo edge,
 orange = low solidity, grey = narrower than tau):
-  runs/20261220_154720_overlays/Motorola_Edge_H366_01.png, Samsung_A52_H372_01.png   (coarse curve near the lab)
-  runs/20261220_153149_overlays/Samsung_A52_H038_02.png, Samsung_A52_H637_01.png      (A2 failure cases)
+  runs/20261223_112433_overlays/ (show_masks.py --no-legend): Motorola_Edge_H366_01.png, Samsung_A52_H372_01.png (coarse curve
+  near the lab), Samsung_A52_H038_02.png, Samsung_A52_H637_01.png (failure cases)
+  runs/20261220_154720_overlays/Samsung_A52_H372_01.png (Fig. 1)
 Output:
   fig_overlays.pdf (300 dpi) and fig_overlays.png: 2 x 2 panel, good soils on top, failures below.
   Panels are rotated to landscape but never cropped. Panel titles carry the soil only; counts are in the caption through numbers.tex (scripts/report_numbers.py).
@@ -28,10 +29,10 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent
 PANELS = [  # (overlay file, title)
-    ("runs/20261220_154720_overlays/Motorola_Edge_H366_01.png", "(a) H366: coarse curve near the lab"),
-    ("runs/20261220_154720_overlays/Samsung_A52_H372_01.png", "(b) H372: coarse curve near the lab"),
-    ("runs/20261220_153149_overlays/Samsung_A52_H038_02.png", "(c) H038: coarse gravel not on the surface"),
-    ("runs/20261220_153149_overlays/Samsung_A52_H637_01.png", "(d) H637: coarsest gravel not on the surface"),
+    ("runs/20261223_112433_overlays/Motorola_Edge_H366_01.png", "(a) H366: coarse curve near the lab"),
+    ("runs/20261223_112433_overlays/Samsung_A52_H372_01.png", "(b) H372: coarse curve near the lab"),
+    ("runs/20261223_112433_overlays/Samsung_A52_H038_02.png", "(c) H038: coarse gravel not on the surface"),
+    ("runs/20261223_112433_overlays/Samsung_A52_H637_01.png", "(d) H637: coarsest gravel not on the surface"),
 ]
 EVAL = ROOT / "runs" / "20261222_003719_erhans_final_eval"
 MODEL = "fixed_hybrid"
@@ -156,8 +157,8 @@ def pipeline_figure():
     print(f"written {OUT / 'fig_pipeline.pdf'}")
 
 
-def main():
-    plt.rcParams.update({"font.size": 7, "font.family": "serif"})
+def overlays_figure():
+    """SAM masks on two good soils (top) and two failures (bottom)."""
     fig, axes = plt.subplots(2, 2, figsize=(6.9, 5.4), gridspec_kw=dict(hspace=0.12, wspace=0.03))
     for ax, (rel, title) in zip(axes.ravel(), PANELS):
         ax.imshow(landscape(ROOT / rel))
@@ -165,7 +166,13 @@ def main():
         ax.axis("off")
     fig.savefig(OUT / "fig_overlays.pdf", bbox_inches="tight", pad_inches=0.01, dpi=300)
     fig.savefig(OUT / "fig_overlays.png", bbox_inches="tight", pad_inches=0.01, dpi=150)
+    plt.close(fig)
     print(f"written {OUT / 'fig_overlays.pdf'}")
+
+
+def main():
+    plt.rcParams.update({"font.size": 7, "font.family": "serif"})
+    overlays_figure()
     curves_figure()
     pipeline_figure()
 

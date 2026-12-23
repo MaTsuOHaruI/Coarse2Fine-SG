@@ -54,7 +54,7 @@ We predict the grain size distribution of a soil, as eleven cumulative sieve per
 \section{Introduction}
 \label{sec:intro}
 
-A soil's grain size distribution (GSD) decides how it drains, compacts and carries load, and it is measured by sieving and sedimentation, which takes a lab and a day. A photo-based estimate would be cheap, but a camera sees only what it resolves. The task~\cite{kaggle2026soil} gives one or more top-down photos of a soil sample in a tray and asks for the cumulative mass percentage passing the eleven DIN EN ISO 14688-1 sieves $x_i \in \{0.002, 0.0063, 0.02, 0.063, 0.2, 0.63, 2, 6.3, 20, 63, 200\}$\,mm. The output must lie in $[0,100]$, never decrease, and equal 100 at 200\,mm. It is scored with the log-weighted Earth Mover's Distance,
+A soil's grain size distribution (GSD) decides how it drains, compacts and carries load, and it is measured by sieving and sedimentation, which takes a lab and a day. A photo-based estimate would be cheap, but a camera sees only what it resolves. The task~\cite{kaggle2026soil} gives one or more top-down photos of a soil sample in a tray and asks for the cumulative mass percentage passing the eleven DIN EN ISO 14688-1 sieves $x_i \in \{0.002,\allowbreak 0.0063,\allowbreak 0.02,\allowbreak 0.063,\allowbreak 0.2,\allowbreak 0.63,\allowbreak 2,\allowbreak 6.3,\allowbreak 20,\allowbreak 63,\allowbreak 200\}$\,mm. The output must lie in $[0,100]$, never decrease, and equal 100 at 200\,mm. It is scored with the log-weighted Earth Mover's Distance,
 \begin{equation}
 \mathrm{EMD}(P,\hat P)=\sum_{i=1}^{10}\big|P_i-\hat P_i\big|\,(\log_{10}x_{i+1}-\log_{10}x_i),
 \label{eq:emd}
@@ -122,7 +122,10 @@ Every $z$ gives a valid curve, and $z=0$ gives the centre of the training curves
 
 \noindent\textbf{Path C: evidence-weighted stitch.} Let $\hat F=P^B(d_c)$ and $G_B(x)=(P^B(x)-\hat F)/(100-\hat F)$ be Path~B's own coarse shape. Below $d_c$ the curve is Path~B's; above it the two shapes are blended:
 \begin{equation}
-\hat P(x)=\hat F+(100-\hat F)\big[w\,G_\text{coarse}(x)+(1-w)\,G_B(x)\big],\quad w=\frac{n_\text{eff}}{n_\text{eff}+\kappa},
+\begin{split}
+\hat P(x)&=\hat F+(100-\hat F)\big[w\,G_\text{coarse}(x)+(1-w)\,G_B(x)\big],\\
+w&=\frac{n_\text{eff}}{n_\text{eff}+\kappa},
+\end{split}
 \label{eq:stitch}
 \end{equation}
 with $\kappa=3$. With no grains above $d_c$, $w=0$ and the curve is pure Path~B; $w=1$ is a hard stitch. A convex combination of two monotone shapes is monotone, so $\hat P$ is valid by construction. Note that \cref{eq:stitch} keeps Path~B's coarse share $\hat F$: the stitch reshapes the coarse tail but never changes how much mass it holds. \Cref{sec:ceiling} shows that this is the main limitation.
@@ -207,7 +210,7 @@ Stitch base & 2\,mm & 6.3\,mm & Diff. & 95\,\% interval\\
 \midrule
 Path~B (primary) & \nFrdrPathBTwo & \nFrdrPathBSix & \nFrdrPathBDiff & \nFrdrPathBLo to \nFrdrPathBHi\\
 Mean curve & \nFrdrMeanTwo & \nFrdrMeanSix & \nFrdrMeanDiff & \nFrdrMeanLo to \nFrdrMeanHi\\
-Oracle: true curve to 2\,mm & \nFrdrOracleTwo & \nFrdrOracleSix & \nFrdrOracleDiff & \nFrdrOracleLo to \nFrdrOracleHi\\
+Oracle: true to 2\,mm & \nFrdrOracleTwo & \nFrdrOracleSix & \nFrdrOracleDiff & \nFrdrOracleLo to \nFrdrOracleHi\\
 Path~B, hard stitch & \nFrdrHardTwo & \nFrdrHardSix & \nFrdrHardDiff & \nFrdrHardLo to \nFrdrHardHi\\
 \bottomrule
 \end{tabular}
@@ -269,6 +272,8 @@ Measuring the coarse grains with SAM works where the gravel lies on the surface.
 %-------------------------------------------------------------------------
 \section{Statement of Individual Contribution}
 \label{sec:contrib}
+
+\noindent Contribution shares: Jason Supala 40\,\%, Haruki Matsuo 40\,\%, Erhans Arya Kencana 20\,\%.
 
 \noindent\textbf{Jason Supala (Lane A: SAM and stitch; evaluation code).}
 \begin{itemize}\setlength\itemsep{0pt}

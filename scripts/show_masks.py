@@ -6,7 +6,7 @@ The photo is prepared exactly as in pipeline.extract (max_side resize, centre cr
 cached boxes line up with the image.
 
 Usage:  uv run python scripts/show_masks.py [--segmenter sam|classical] [--mask-dir DIR]
-                                            [--photos STEM ...] [--limit N]
+                                            [--photos STEM ...] [--limit N] [--no-legend]
 Writes: runs/<stamp>_overlays/<photo>.png (long side at most 2048 px)
         runs/<stamp>_overlays/regions.csv (one row per region: photo, sample_id, label,
         a_px, b_px, solidity, b_mm)
@@ -106,6 +106,7 @@ def main():
     parser.add_argument("--mask-dir", default=None, help="folder of cached .npz masks")
     parser.add_argument("--photos", nargs="*", default=None,
                         help="photo file stems to draw (default: every cached photo)")
+    parser.add_argument("--no-legend", action="store_true", help="leave the photo name and counts off the image")
     args = parser.parse_args()
     ycfg = config.load_config(args.config)
     cfg = Config.from_yaml(ycfg)
@@ -139,7 +140,9 @@ def main():
             rows.append({"photo": ph["stem"], ID_COLUMN: ph[ID_COLUMN], "label": lab, "a_px": round(a, 1),
                          "b_px": round(b, 1), "solidity": round(sol, 3), "b_mm": round(b / rho, 2)})
         counts = pd.Series(labels, dtype=str).value_counts().to_dict()
-        img = add_legend(draw(rgb, regions, labels), counts, f"{ph['stem']}  ({ph[ID_COLUMN]})")
+        img = draw(rgb, regions, labels)
+        if not args.no_legend:
+            img = add_legend(img, counts, f"{ph['stem']}  ({ph[ID_COLUMN]})")
         sc = MAX_OUT_SIDE_PX / max(H, W)
         if sc < 1:
             img = cv2.resize(img, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
